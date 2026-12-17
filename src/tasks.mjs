@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 
+import { record } from './trace.mjs'
 import { verbs } from './vision.mjs'
 import { direct } from './intent.mjs'
 import { checkModel, defaultModel } from './models.mjs'
@@ -23,10 +24,10 @@ export class TaskQueue {
       if (['running','queued'].includes(job.state)) {
         job.state = 'interrupted'
         job.result = 'restarted'
+        record(job,'interrupted')
       }
     }
     this.held = false
-    this.shortStreak = 0
     this.save()
   }
 
@@ -40,7 +41,7 @@ export class TaskQueue {
     this.update({ jobs: this.jobs, held: this.held })
   }
 
-  add({ goal, shortcut, kind = 'short', mode = 'guide', remote, model = defaultModel, until = '' }) {
+  add({ goal, shortcut, kind = 'long', mode = 'guide', remote, model = defaultModel, until = '' }, parent) {
     if (typeof goal !== 'string' || !goal.trim() || goal.length > 1500 ||
         !Object.hasOwn(budgets, kind) || !['guide','read','control'].includes(mode) ||
         typeof until !== 'string' || until.length > 160) throw Error('请核对任务内容、类型和回执')
@@ -58,6 +59,9 @@ export class TaskQueue {
       const {provider, model, images, fingerprint} = remote
       job.remote = {provider, model, images, fingerprint}
     }
+    job.traceId=parent?.traceId??parent?.id??job.id
+    if(parent)job.retryOf=parent.id
+    record(job,'queued')
     this.jobs.push(job)
     this.save()
     this.schedule()
@@ -68,10 +72,10 @@ export class TaskQueue {
     const job = this.jobs.find(entry => entry.id === id)
     if (op === 'add') return this.add(fields)
     if (op === 'hold') this.held = !this.held
-    else if (op === 'cancel' && job?.state === 'running') this.active?.abort()
-    else if (op === 'cancel' && job?.state === 'queued') job.state = 'cancelled'
+    else if (op === 'cancel' && job?.state === 'running') { record(job,'cancel'); this.active?.abort() }
+    else if (op === 'cancel' && job?.state === 'queued') { job.state = job.result = 'cancelled'; record(job,'cancelled') }
     else if (op === 'remove' && job && job.state !== 'running') this.jobs.splice(this.jobs.indexOf(job), 1)
-    else if (op === 'retry' && job && !['running','queued'].includes(job.state)) return this.add(job)
+    else if (op === 'retry' && job && !['running','queued'].includes(job.state)) return this.add(job,job)
     else return
     this.save()
     this.schedule()
@@ -84,17 +88,19 @@ export class TaskQueue {
 
   schedule() {
     if (this.active || this.held) return
-    const pending = this.jobs.filter(job => job.state === 'queued')
-    const quick = pending.find(j => j.kind === 'short')
-    const long = pending.find(j => j.kind === 'long')
-    const job = (this.shortStreak >= 3 ? long : quick) ?? pending[0]
+    const job = this.jobs.find(j=>j.state==='queued')
     if (!job) return
-    this.shortStreak = job.kind === 'short' ? this.shortStreak+1 : 0
     const control = this.active = new AbortController()
     job.state = 'running'
+    record(job,'start')
     this.save()
     const timed = AbortSignal.timeout(budgets[job.kind].minutes * 60000)
     const signal = AbortSignal.any([timed,control.signal])
+    const trace=(phase,info)=>{
+      if(signal.aborted || job.state!=='running')return
+      record(job,phase,info)
+      this.save()
+    }
     const progress = (steps,action) => {
       if (signal.aborted || job.state !== 'running') return
       if(steps>job.completed && Object.hasOwn(verbs,action))(job.actions??=[]).push(action)
@@ -104,7 +110,7 @@ export class TaskQueue {
     this.idle = Promise.resolve().then(async () => {
       try {
         signal.throwIfAborted()
-        const result = await this.run(job, signal, progress)
+        const result = await this.run(job, signal, progress,trace)
         signal.throwIfAborted()
         job.completed = result.completed
         job.result = result.status
@@ -121,6 +127,7 @@ export class TaskQueue {
       } finally {
         // Wait for the helper to release the desktop before the next job starts.
         if (job.state !== 'done' && this.jobs.some(j=>j.state==='queued')) this.held = true
+        record(job,job.state)
         this.active = undefined
         this.save()
         this.schedule()

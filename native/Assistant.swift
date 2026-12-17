@@ -9,7 +9,9 @@ let rule = Color.white.opacity(0.1)
 
 struct Job: Identifiable, Decodable {
     let id, goal, model, kind, mode, until, state, result: String
-    let answer: String?
+    let answer,traceId,retryOf:String?
+    let trace:[TraceEvent]?
+    let started,ended:Double?
     let remote: OnlineReference?
     let limit, completed: Int
     let created: Double
@@ -89,23 +91,20 @@ final class AssistantModel: ObservableObject {
             speak(item.text)
         }
     }
-    func dispatchDesktop(_ text:String, length:String = "long") {
+    func dispatchDesktop(_ text:String) {
         guard ready, !text.isEmpty, transcript == nil, text.utf16.count <= 1500 else { return }
         reader.stop()
-        var payload:JSON = ["op":"add","goal":text,"kind":length,"mode":"control","until":""]
+        var payload:JSON = ["op":"add","goal":text,"mode":"control","until":""]
         if let online { payload["remote"] = online.fields }
         reply(payload)
         if question == text { question = "" }
         section = "tasks"
-        filter = 0
         query = ""
         if !data.held && running == nil { dismissMini(); hide() }
     }
     @Published var query = ""
-    @Published var filter = 0
     @Published var goal = ""
     @Published var focusRequested = false
-    @Published var kind = "short"
     @Published var mode = "guide"
     @Published var receipt = ""
     @Published var online: OnlineReference?
@@ -135,7 +134,7 @@ final class AssistantModel: ObservableObject {
         case .task(let text, let length):
             if isPersonalApp && section == "chat" && directVoice && ready && text.utf16.count <= 1500 {
                 directVoice = false
-                dispatchDesktop(text,length:length ?? "long")
+                dispatchDesktop(text)
                 return
             }
             if isPersonalApp && section != "tasks" && length == nil {
@@ -148,7 +147,6 @@ final class AssistantModel: ObservableObject {
             }
             section = "tasks"
             let draft = !goal.isEmpty || !receipt.isEmpty
-            if let length { kind = length }
             goal += (goal.isEmpty ? "" : " ") + text
             if canAdd && !draft {
                 add()
@@ -163,26 +161,15 @@ final class AssistantModel: ObservableObject {
     var show: () -> Void = {}
     var hide: () -> Void = {}
     var running: Job? { data.jobs.first { $0.state == "running" } }
-    var filtered: [Job] {
-        data.jobs.filter {
-            (filter == 0 || (filter == 1 && $0.kind == "short") || (filter == 2 && $0.kind == "long") ||
-             (filter == 3 && !$0.active)) && (query.isEmpty || $0.goal.localizedCaseInsensitiveContains(query))
-        }.sorted { lhs, rhs in
-            if lhs.active != rhs.active { return lhs.active }
-            if lhs.state == "running" || rhs.state == "running" { return lhs.state == "running" && rhs.state != "running" }
-            return lhs.active ? lhs.created < rhs.created : lhs.created > rhs.created
-        }
-    }
     func emit(_ op: String, id: String = "") { if op == "quit" { voice.cancel(); reader.stop() }; reply(["op":op,"id":id]) }
     func add() {
         guard canAdd else { return }
         notice = ""
-        var payload: JSON = ["op":"add","goal":goal,"kind":kind,"mode":mode,"until":mode == "control" ? receipt : ""]
+        var payload: JSON = ["op":"add","goal":goal,"mode":mode,"until":mode == "control" ? receipt : ""]
         if let online { payload["remote"] = online.fields }
         reply(payload)
         goal = ""
         receipt = ""
-        filter = 0
         query = ""
         if isPersonalApp && !data.held && running == nil { dismissMini(); hide() }
     }
@@ -284,18 +271,20 @@ private struct Board: View {
                 }
                 Divider().padding(.vertical,5)
             }
-            Text("任务视图").foregroundStyle(faded).font(.system(size:12,weight:.medium)).padding(.bottom,4)
-            ForEach(0..<4) { index in
-                Button { model.voice.cancel(); model.section = "tasks"; model.filter = index } label: {
-                    HStack(spacing:12) {
-                        Image(systemName:["square.grid.2x2","bolt","list.number","clock"][index]).frame(width:18)
-                        Text(["全部任务","短任务","长任务","历史记录"][index])
-                        Spacer()
-                    }.padding(.horizontal,12).frame(height:isPersonalApp ? 33:42)
-                    .foregroundStyle(model.section == "tasks" && model.filter == index ? lime : .white)
-                    .background(model.section == "tasks" && model.filter == index ? lime.opacity(0.1) : .clear,in:RoundedRectangle(cornerRadius:9))
-                    .contentShape(Rectangle())
-                }
+            Button { model.voice.cancel(); model.section = "tasks" } label: {
+                HStack(spacing:12) {
+                    Image(systemName:"rectangle.split.3x1").frame(width:18)
+                    Text("任务看板")
+                    Spacer()
+                    Text("\(model.data.jobs.count)").monospacedDigit()
+                }.padding(.horizontal,12).frame(height:38)
+                .foregroundStyle(model.section == "tasks" ? lime : .white)
+                .background(model.section == "tasks" ? lime.opacity(0.1) : .clear,in:RoundedRectangle(cornerRadius:9))
+                .contentShape(Rectangle())
+            }
+            if let job=model.running {
+                Text(job.goal).lineLimit(2).font(.system(size:13)).padding(.top,10)
+                Text(job.trace?.last?.title ?? "执行中").font(.caption).foregroundStyle(.cyan)
             }
             Spacer()
             if let remote = model.online {
@@ -333,7 +322,7 @@ private struct Board: View {
                     Spacer()
                     Text(model.voiceHint).foregroundStyle(faded)
                 } else {
-                    TextField("点声波说「短任务，标出保存按钮」，或在这里输入…",text:$model.goal,axis:.vertical)
+                    TextField("点声波说「标出保存按钮」，或在这里输入…",text:$model.goal,axis:.vertical)
                 .focused($composing).onChange(of:model.focusRequested) {
                     if model.focusRequested { composing = true; model.focusRequested = false }
                 }.lineLimit(2...3).textFieldStyle(.plain).font(.system(size:18))
@@ -343,17 +332,12 @@ private struct Board: View {
                 TextField("可选回执 · 操作成功后才会出现的屏幕文字",text:$model.receipt).textFieldStyle(.plain)
             }
             HStack(spacing:12) {
-                Picker("任务长度",selection:$model.kind) {
-                    Text("短任务").tag("short")
-                    Text("长任务").tag("long")
-                }.pickerStyle(.segmented).frame(width:154).labelsHidden()
                 Picker("模式",selection:$model.mode) {
                     if isPersonalApp { Text("只读屏幕").tag("read") }
                     Text("仅指引").tag("guide")
                     Text("允许操作").tag("control")
                 }.labelsHidden().frame(width:112)
                 Spacer()
-                Text(model.kind == "short" ? "4 步 · 3 分钟" : "24 步 · 15 分钟").foregroundStyle(faded)
                 if model.ready {
                     Button(action:model.add) {
                         Label("加入队列",systemImage:"plus").font(.system(size:14,weight:.semibold))
@@ -366,36 +350,6 @@ private struct Board: View {
             }
         }.padding(19).background(rail,in:RoundedRectangle(cornerRadius:14))
         .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(rule))
-    }
-
-    func row(_ job: Job) -> some View {
-        VStack(alignment:.leading,spacing:10) {
-            HStack(spacing:12) {
-                Image(systemName:job.kind == "short" ? "bolt.fill":"list.number")
-                    .foregroundStyle(job.kind == "short" ? lime : Color.cyan).frame(width:20)
-                Text(job.goal).font(.system(size:16,weight:.medium)).lineLimit(2).help(job.goal)
-                Spacer()
-                Text(job.label).foregroundStyle(job.state == "done" || job.state == "running" ? lime : faded)
-                if job.active {
-                    Button("取消") { model.emit("cancel", id:job.id) }
-                } else {
-                    Button { model.emit("retry", id:job.id) } label: { Image(systemName:"arrow.clockwise") }.help("重新加入队列")
-                    Button { model.emit("remove", id:job.id) } label: { Image(systemName:"trash") }.help("移除记录")
-                }
-            }.buttonStyle(.plain)
-            HStack(spacing:14) {
-                Text(job.kind == "short" ? "短任务" : "长任务")
-                Text(job.remote?.model ?? model.data.models.first { $0.id == job.model }?.name ?? job.model).lineLimit(1)
-                Text(job.mode == "read" ? "只读屏幕" : job.mode == "guide" ? "仅指引" : "操作桌面")
-                Text("\(job.completed) / \(job.limit) 步").monospacedDigit()
-                Text(job.detail.isEmpty ? job.result : job.detail)
-                Spacer()
-                Text(Date(timeIntervalSince1970:job.created/1000),format:.dateTime.month().day().hour().minute())
-            }.padding(.leading,32).foregroundStyle(faded)
-            if let answer = job.answer { Text(answer).textSelection(.enabled).padding(.leading,32) }
-            if job.state == "running" { ProgressView(value:Double(job.completed),total:Double(job.limit)).tint(lime) }
-            Divider().padding(.top,6)
-        }.padding(.vertical,8)
     }
 
     var body: some View {
@@ -420,25 +374,7 @@ private struct Board: View {
                 if !model.notice.isEmpty { Text(model.notice).foregroundStyle(.orange) }
                 if !model.data.error.isEmpty { Text(model.data.error).foregroundStyle(.orange) }
                 if model.data.blocked && model.mode == "control" { Text("DSH 已禁用系统输入").foregroundStyle(.orange) }
-                HStack {
-                    Text(model.data.held ? "队列已暂停" : "任务列表").font(.system(size:16,weight:.semibold))
-                    Text("\(model.filtered.count)").foregroundStyle(faded)
-                    Spacer()
-                    Image(systemName:"magnifyingglass").foregroundStyle(faded)
-                    TextField("搜索任务",text:$model.query).textFieldStyle(.plain).frame(width:126)
-                }
-                ScrollView {
-                    if model.filtered.isEmpty {
-                        VStack(spacing:15) {
-                            Image(systemName:"square.stack.3d.up").font(.system(size:32)).foregroundStyle(faded)
-                            Text(model.query.isEmpty ? "还没有任务" : "没有匹配的任务").font(.system(size:17,weight:.medium))
-                            Text(isPersonalApp ? "加入队列后自动开始，运行时可在浮窗停止。" : "试试「标出保存按钮」。每项任务开始前都会在本机请求确认。").foregroundStyle(faded)
-                        }.frame(maxWidth:.infinity).padding(.top,52)
-                    } else {
-                        LazyVStack(spacing:0) { ForEach(model.filtered) { job in row(job) } }
-                    }
-                }
-                Text("任务文字和进度保存在此 Mac。停止不会撤销已执行的步骤。").foregroundStyle(faded).font(.system(size:12))
+                TaskBoard(model:model)
             }.padding(32).padding(.top,15)
             }
         }.frame(width:1050,height:680).background(page).foregroundStyle(.white).preferredColorScheme(.dark)

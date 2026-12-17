@@ -42,7 +42,7 @@ export const outcomes={
   'input-blocked':'请在 DSH 自动电脑操作的偏好设置中允许键鼠请求',
   'target-missing':'未能唯一定位目标，请展开目标窗口后重试',
   'focus-changed':'前台窗口已切换，已停止操作', 'no-screen':'没有读到画面，请检查屏幕录制权限',
-  'model-reports-done':'模型认为已完成，请核对实际结果', 'step-limit':'已用完步数，可改用长任务',
+  'model-reports-done':'模型认为已完成，请核对实际结果', 'step-limit':'已达到步数上限，请核对进度',
   'repeat-blocked':'检测到重复动作，已停止', blocked:'模型无法确定下一步，请补充目标',
   'stopped-or-failed':'任务停止或规划失败，请检查控制条和模型',
   'online-failed':'在线请求失败，请检查 API 配置', timeout:'任务超时，请检查目标窗口',

@@ -11,7 +11,7 @@ import { withModel, ready, prepare } from './ollama.mjs'
 import { catalog, defaultModel, selectModel, selectedModel } from './models.mjs'
 import { TaskQueue } from './tasks.mjs'
 
-export async function runDesktop(job, signal, progress, blocked = () => false, submitted = false, onAnswer) {
+export async function runDesktop(job, signal, progress, blocked = () => false, submitted = false, onAnswer, trace) {
   const plan=direct(job)
   if (plan && ['draft','manual'].includes(plan.routine))return runRoutine(plan,null,signal)
   if (!plan && !job.remote && !ready(job.model)) throw Error('请先准备本地模型')
@@ -30,7 +30,7 @@ export async function runDesktop(job, signal, progress, blocked = () => false, s
       if(fields.note.startsWith('模型反馈'))answer=fields.note
       await send({op:'activity',...fields})
     }
-    const run=api=>runLocal(api,send,{...job,rounds:job.limit,activity,onAnswer},combined,progress)
+    const run=api=>runLocal(api,send,{...job,rounds:job.limit,activity,onAnswer,trace},combined,progress)
     const result=plan?await runRoutine(plan,send,combined):job.remote?await run(null):await withModel(combined,run)
     const note=answer||outcomes[result.status]||'任务已结束'
     if(!combined.aborted){
@@ -77,8 +77,8 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
       if (command.op === 'ready' && !queue) {
         queue = new TaskQueue({
           file:demo ? null : join(dir,'tasks.json'),
-          run: demo?.run ?? ((job,signal,progress) => runDesktop(job,signal,progress,blocked,!!Personal,
-            Personal ? answer=>{job.answer=answer} : undefined)), update
+          run: demo?.run ?? ((job,signal,progress,trace) => runDesktop(job,signal,progress,blocked,!!Personal,
+            Personal ? answer=>{job.answer=answer} : undefined,trace)), update
         })
         if(Personal)personal=new Personal(dir,write,()=>queue.jobs)
         started.resolve('opened')

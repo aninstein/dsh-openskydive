@@ -8,7 +8,7 @@ export class Cooperation {
   records = new Map()
   turns = new WeakMap()
 
-  prepare({client,sessionId,goal,kind,mode,model,until='',desktop='',receiver}) {
+  prepare({client,sessionId,goal,kind='long',mode,model,until='',desktop='',receiver}) {
     if (!client || typeof sessionId!=='string'||!sessionId||sessionId.length>256 ||
         typeof goal!=='string'||!goal.trim()||goal.length>1500||intent(goal)||
         !['short','long'].includes(kind)||!['tools','read','control'].includes(mode)||
@@ -22,7 +22,12 @@ export class Cooperation {
     }
     const id=randomUUID()
     const job={id,sessionId,client,goal:goal.trim(),mode,kind,receiver,created:Date.now(),phase:'pending'}
-    const lines=[job.goal,'','[OpenSkydive · '+(kind==='short'?'短任务':'长任务')+']']
+    const history=[{phase:'pending',at:job.created}]
+    Object.defineProperty(job,'phase',{enumerable:true,get:()=>history.at(-1).phase,set:phase=>{
+      if(history.at(-1).phase!==phase)history.push({phase,at:Date.now()})
+    }})
+    job.history=history
+    const lines=[job.goal,'','[OpenSkydive · 协同任务]']
     if(mode==='tools'){
       lines.push('使用当前会话、可用工具和技能处理。未授权读取或操作桌面，需要看屏时先询问我。')
     }else{
@@ -51,7 +56,7 @@ export class Cooperation {
   list(client,sessionId){
     this.prune()
     return [...this.records.values()].filter(j=>j.client===client&&j.sessionId===sessionId)
-      .slice(-12).map(({id,goal,phase,kind,receiver})=>({id,goal,phase,kind,receiver}))
+      .slice(-12).map(({id,goal,phase,receiver,history,desktopId})=>({id,goal,phase,receiver,history,desktopId}))
   }
 
   settle({id,client,sessionId,accepted}){

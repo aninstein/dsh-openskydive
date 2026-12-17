@@ -71,7 +71,7 @@ export function decodeStep(answer, state) {
 
 // Only these bounded status fields cross back to DSH. Never return planner exceptions,
 // generated text, screen labels, captions, local feedback or screenshots here.
-export async function runLocal(api, send, { goal, mode, until, remote, model = selectedModel(), rounds = 8, activity = async()=>{}, onAnswer }, signal, progress = () => {}) {
+export async function runLocal(api, send, { goal, mode, until, remote, model = selectedModel(), rounds = 8, activity = async()=>{}, onAnswer, trace=()=>{} }, signal, progress = () => {}) {
   checkModel(model)
   let completed = 0
   const report = status => ({ status, completed, model:remote?.model ?? model })
@@ -90,6 +90,8 @@ export async function runLocal(api, send, { goal, mode, until, remote, model = s
         previous.length=0
         correction=last=undefined
       }
+      const index=completed+1
+      trace('observe',{step:index,controls:state.controls?.length,ocr:state.ocr?.length,image:!!state.jpeg})
       if(until && !matched(state,until))initialMatch=false
       if(until && !initialMatch && matched(state,until))return report('matched')
       if(!state.jpeg && !state.controls?.length && !state.ocr?.length && !Object.keys(state.applications||{}).length)return report('no-screen')
@@ -98,6 +100,7 @@ export async function runLocal(api, send, { goal, mode, until, remote, model = s
       const phase=(correction?'重新规划':n===rounds?'核对结果':'规划下一步')+' · '+(state.app||'当前窗口')
       const label=last?.label?.replace(/\s+/g,' ').trim().slice(0,32)
       await notify(last ? phase+'\n上一步 · '+verbs[last.kind]+(label?'「'+label+'」':'') : phase)
+      trace('plan',{step:index,check:n===rounds})
       const step=await predict(api,goal,scene,previous,model,remote?send:undefined,correction)
       signal.throwIfAborted()
       if(step.kind==='blocked')return report('blocked')
@@ -125,6 +128,7 @@ export async function runLocal(api, send, { goal, mode, until, remote, model = s
         correction=repeat?'The proposed action already ran. Inspect the new screen. Choose another action or finish.':
           'Target not uniquely located. Use a visible id from the refreshed observation, or stop.'
         await notify(repeat?'检测到重复，重新看屏':'目标不明确，重新看屏')
+        trace('repair',{step:index,repeat})
         state=await send({op:'observe',image})
         repairCount++
         n--
@@ -133,9 +137,12 @@ export async function runLocal(api, send, { goal, mode, until, remote, model = s
       correction=undefined
       const before=state
       await notify(verbs[action.kind]+(typeof step.target==='string'?' · '+step.target.slice(0,52):''))
+      trace('act',{step:index,action:action.kind})
       state=await send({op:'act',frame:state.frame,actions:[action],image})
       completed+=state.completed??0
       progress(completed,action.kind)
+      trace('verify',{step:index,interrupted:!!state.interrupted||!state.frame,switched:before.app!==state.app,
+        completed:state.completed,changes:feedback(before,state).newLabels.length})
       if(state.userCorrection!==undefined)continue
       if(state.interrupted||!state.frame)return report('interrupted')
       if(step.kind==='mark')return report('marked')

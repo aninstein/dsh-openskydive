@@ -9,7 +9,7 @@ const update = () => {}
 const success = { status:'matched', completed:1 }
 const drain = async queue => { while (queue.active) await queue.idle }
 
-test('one executor, short priority with bounded waiting, separate budgets', async () => {
+test('one executor, FIFO scheduling, legacy request limits remain binding', async () => {
   const order = []
   let concurrent = 0
   const queue = new TaskQueue({update, async run(job, signal, progress) {
@@ -26,7 +26,7 @@ test('one executor, short priority with bounded waiting, separate budgets', asyn
   assert.equal(queue.active,undefined)
   queue.command({op:'hold'})
   await drain(queue)
-  assert.deepEqual(order,['s1','s2','s3','l1','s4','l2'])
+  assert.deepEqual(order,['l1','s1','s2','s3','s4','l2'])
   assert.ok(queue.jobs.every(job => job.state === 'done'))
 })
 

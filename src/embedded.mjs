@@ -23,10 +23,10 @@ export class EmbeddedBoard {
     this.openRequests = new Map()
     this.coop = new Cooperation()
     this.replies = new Map()
-    this.options = {file,run:(job,signal,progress)=>run(job,signal,progress,blocked,true,text=>{
+    this.options = {file,run:(job,signal,progress,trace)=>run(job,signal,progress,blocked,true,text=>{
       const entry=this.replies.get(job.id)
       if(entry&&!signal.aborted)entry.text=text
-    }),update:()=>{}}
+    },trace),update:()=>{}}
   }
 
   async assist(agent,signal){
@@ -42,6 +42,7 @@ export class EmbeddedBoard {
       return {status:'input-blocked'}
     }
     const id=queue.add({...grant,goal:grant.desktop})
+    grant.desktopId=id
     const job=queue.jobs.find(j=>j.id===id)
     const entry={}
     this.replies.set(id,entry)
