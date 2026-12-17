@@ -7,6 +7,7 @@ import { runDesktop } from './assistant.mjs'
 import { catalog, selectModel, selectedModel } from './models.mjs'
 import { prepare, ready } from './ollama.mjs'
 import { TaskQueue } from './tasks.mjs'
+import { Cooperation } from './cooperate.mjs'
 
 const version = createRequire(import.meta.url)('../package.json').version
 const path = '/api/openskydive.tasks'
@@ -20,7 +21,43 @@ export class EmbeddedBoard {
     this.connect = connect
     this.lifetime = new AbortController()
     this.openRequests = new Map()
-    this.options = {file,run:(job,signal,progress)=>run(job,signal,progress,blocked,true),update:()=>{}}
+    this.coop = new Cooperation()
+    this.replies = new Map()
+    this.options = {file,run:(job,signal,progress)=>run(job,signal,progress,blocked,true,text=>{
+      const entry=this.replies.get(job.id)
+      if(entry&&!signal.aborted)entry.text=text
+    }),update:()=>{}}
+  }
+
+  async assist(agent,signal){
+    signal.throwIfAborted()
+    const grant=this.coop.take(agent)
+    const queue=this.queue ??= new TaskQueue(this.options)
+    if(queue.active||queue.held||queue.jobs.some(j=>j.state==='queued')){
+      grant.phase='returned'
+      return {status:'desktop-busy'}
+    }
+    if(grant.mode==='control'&&this.blocked()){
+      grant.phase='returned'
+      return {status:'input-blocked'}
+    }
+    const id=queue.add({...grant,goal:grant.desktop})
+    const job=queue.jobs.find(j=>j.id===id)
+    const entry={}
+    this.replies.set(id,entry)
+    const cancel=()=>queue.command({op:'cancel',id})
+    signal.addEventListener('abort',cancel,{once:true})
+    try {
+      await queue.idle
+      signal.throwIfAborted()
+      return {status:job.result,completed:job.completed,actions:job.actions??[],
+        ...(job.result==='matched'&&{matched:grant.until}),
+        ...(job.result==='model-reports-done'&&entry.text&&{unverifiedScreenData:entry.text})}
+    } finally {
+      if(grant.phase==='desktop')grant.phase='returned'
+      signal.removeEventListener('abort',cancel)
+      this.replies.delete(id)
+    }
   }
 
   open(sessionId) {
@@ -55,6 +92,12 @@ export class EmbeddedBoard {
       return this.native({op,profile:input.profile},AbortSignal.timeout(95000))
     }
     if (typeof client !== 'string' || !client || client.length > 80) throw Error('无效面板')
+    if(op==='chatAccess'){
+      const {permission,goal}=input
+      if(input.confirm!==true||!['launch','view','draft'].includes(permission))throw Error('请手动选择本次微信权限')
+      if(permission==='draft'&&(this.blocked()||typeof goal!=='string'||!goal.trim()||goal.length>120||/[\p{Cc}\u2028\u2029]/u.test(goal)))throw Error('请检查 DSH 键鼠权限和单行草稿')
+      return this.native({op,permission,submitted:true,...(permission==='draft'&&{goal})},AbortSignal.timeout(20000))
+    }
     if (op === 'accessStatus') return this.native({op},AbortSignal.timeout(8000))
     if (op === 'accessPrompt' || op === 'accessSettings') {
       const {permission} = input
@@ -76,6 +119,13 @@ export class EmbeddedBoard {
 
     const queue = this.queue ??= new TaskQueue(this.options)
     const model = selectedModel()
+    if(op==='cooperate'){
+      if(input.mode!=='tools'&&(queue.held||queue.active))throw Error('请先恢复队列或等待当前桌面任务结束')
+      if(input.mode!=='tools'&&(input.model!==model||!ready(model)))throw Error('请先准备本机模型')
+      if(input.mode==='control'&&this.blocked())throw Error('DSH 已禁止系统输入')
+      return this.coop.prepare(input)
+    }
+    if(op==='admission'){this.coop.settle(input);return {}}
     if (op === 'select') {
       if (this.preparing) throw Error('正在下载模型')
       selectModel(id)
@@ -91,16 +141,24 @@ export class EmbeddedBoard {
     } else if (op === 'add') {
       if (!direct(input) && !input.remote && (model !== input.model || !ready(model))) throw Error('请检查所选模型')
       if (this.blocked() && input.mode === 'control') throw Error('DSH 已禁止系统输入')
-      queue.add({goal:input.goal,shortcut:input.shortcut,kind:input.kind,mode:input.mode,until:input.until,model,remote:input.remote})
+      const task=queue.add({goal:input.goal,shortcut:input.shortcut,kind:input.kind,mode:input.mode,until:input.until,model,remote:input.remote})
+      this.replies.set(task,{client,sessionId,expires:Date.now()+1800000})
     } else if (op === 'hold') {
       if (typeof input.held === 'boolean' && input.held !== queue.held) queue.command({op})
     } else if (['cancel','retry','remove'].includes(op)) {
       const job = queue.jobs.find(j=>j.id===id)
       if (!job || (op === 'remove' && ['running','queued'].includes(job.state))) throw Error('任务状态已改变')
       if (op === 'retry' && this.blocked() && job.mode === 'control') throw Error('DSH 已禁止系统输入')
-      queue.command({op,id})
+      const key=queue.command({op,id})
+      if(op==='retry')this.replies.set(key,{client,sessionId,expires:Date.now()+1800000})
+      if(op==='remove')this.replies.delete(id)
     } else if (op !== 'state') throw Error('未知操作')
-    return {version,jobs:queue.jobs,held:queue.held,blocked:this.blocked(),model:selectedModel(),
+    const answers={}
+    for(const [key,e] of this.replies){
+      if(e.expires<Date.now())this.replies.delete(key)
+      else if(e.text&&e.client===client&&e.sessionId===sessionId)answers[key]=e.text
+    }
+    return {version,jobs:queue.jobs,answers,cooperation:this.coop.list(client,sessionId),held:queue.held,blocked:this.blocked(),model:selectedModel(),
       models:catalog.map(m=>({...m,ready:ready(m.id)})),preparing:this.preparing,problem:this.problem,
       partial:this.mic?.client===client ? this.mic.partial : ''}
   }

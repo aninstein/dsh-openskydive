@@ -182,6 +182,12 @@ final class Service {
         if ["accessStatus","accessPrompt","accessSettings"].contains(request.op) {
             return try await PrivacyAccess.handle(request)
         }
+        if request.op == "chatAccess" {
+            guard request.submitted == true, let access=ChatAccess(rawValue:request.permission ?? ""),
+                  request.remote==nil,request.actions==nil else {throw Failure("无效的微信权限")}
+            try await begin(request,shortcut:access.title)
+            return try await access.perform(bar!,text:request.goal ?? "",verify:requireDesktop)
+        }
         if request.op == "routine" {
             guard let routine=Routine(rawValue:request.routine ?? ""), request.remote==nil,request.local==nil else{throw Failure("未知快捷任务")}
             try await begin(request,shortcut:routine.summary())

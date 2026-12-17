@@ -11,7 +11,7 @@ import { withModel, ready, prepare } from './ollama.mjs'
 import { catalog, defaultModel, selectModel, selectedModel } from './models.mjs'
 import { TaskQueue } from './tasks.mjs'
 
-export async function runDesktop(job, signal, progress, blocked = () => false, submitted = false) {
+export async function runDesktop(job, signal, progress, blocked = () => false, submitted = false, onAnswer) {
   const plan=direct(job)
   if (plan && ['draft','manual'].includes(plan.routine))return runRoutine(plan,null,signal)
   if (!plan && !job.remote && !ready(job.model)) throw Error('请先准备本地模型')
@@ -30,7 +30,7 @@ export async function runDesktop(job, signal, progress, blocked = () => false, s
       if(fields.note.startsWith('模型反馈'))answer=fields.note
       await send({op:'activity',...fields})
     }
-    const run=api=>runLocal(api,send,{...job,rounds:job.limit,activity},combined,progress)
+    const run=api=>runLocal(api,send,{...job,rounds:job.limit,activity,onAnswer},combined,progress)
     const result=plan?await runRoutine(plan,send,combined):job.remote?await run(null):await withModel(combined,run)
     const note=answer||outcomes[result.status]||'任务已结束'
     if(!combined.aborted){

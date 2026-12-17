@@ -24,6 +24,10 @@ export function direct(job){
 }
 
 export const outcomes={
+  'chat-view':'已读取微信窗口文字，仅在本机预览',
+  'chat-draft':'已填入草稿，未发送。请自行核对收件人和内容。',
+  'chat-check':'未确认是否写入，请核对输入框，不要重复填写。',
+  'chat-unavailable':'未找到微信、可读文字或空白聊天输入框。请手动操作。',
   locked:'屏幕已锁定，解锁后请重新提交',
   marked:'已标出目标',matched:'已看到预期回执',handoff:'此步骤需要手动处理，已停止操作',quote:'已获取当日行情',
   opened:'已打开应用', 'page-opened':'行情页已打开，未取得当日数据，请查看页面时间',

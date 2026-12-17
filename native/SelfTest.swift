@@ -4,6 +4,10 @@ import AppKit
 @MainActor func selfTest() throws {
     _ = NSApplication.shared
     try testOnlineAndVoice()
+    guard ChatAccess(rawValue:"send")==nil,ChatAccess.validDraft("天气不错"),
+          !ChatAccess.validDraft("a\rb"),!ChatAccess.validDraft("a\nb"),
+          !ChatAccess.validDraft("a\u{2028}b"),!ChatAccess.validDraft("  ")
+          else {throw Failure("invalid chat capabilities")}
     guard isWeChat("com.tencent.xinWeChat"),isWeChat("com.tencent.xinwechat.xplayer"),
           !isWeChat("com.electron.lark") else {throw Failure("application protection failed")}
     let chat = try JSONDecoder().decode(Action.self, from:Data(#"{"kind":"open","text":"com.tencent.xinWeChat"}"#.utf8))

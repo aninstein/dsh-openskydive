@@ -42,7 +42,7 @@ export class TaskQueue {
 
   add({ goal, shortcut, kind = 'short', mode = 'guide', remote, model = defaultModel, until = '' }) {
     if (typeof goal !== 'string' || !goal.trim() || goal.length > 1500 ||
-        !Object.hasOwn(budgets, kind) || !['guide','control'].includes(mode) ||
+        !Object.hasOwn(budgets, kind) || !['guide','read','control'].includes(mode) ||
         typeof until !== 'string' || until.length > 160) throw Error('请核对任务内容、类型和回执')
     if (remote && (typeof remote.provider !== 'string' || typeof remote.model !== 'string' ||
         typeof remote.images !== 'boolean' || !/^[a-f0-9]{64}$/.test(remote.fingerprint))) throw Error('在线配置无效')
