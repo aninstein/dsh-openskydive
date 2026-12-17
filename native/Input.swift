@@ -55,6 +55,7 @@ struct Action: Decodable {
             if kind == "drag" { _ = try display.global(toX ?? -1, toY ?? -1) }
             if kind == "scroll", !(-2000...2000).contains(dy ?? 2001) { throw Failure("滚动距离不合法") }
         case "open":
+            guard !isWeChat(text) else {throw Failure("微信仅支持手动打开和发送")}
             guard let text, text.range(of: #"^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$"#, options: .regularExpression) != nil
             else { throw Failure("请用应用 Bundle ID 指定目标") }
         case "type":

@@ -6,17 +6,30 @@
 
 需要 macOS 14 或更新版本、已初始化的 DeepSeek Harness。推荐 Apple Silicon。发行包内含 arm64 和 x86_64 通用程序，已在 Apple Silicon 测试。OpenSkydive 0.3.1 已在独立测试配置中验证 Desktop 0.3.0-rc.3、Web 0.3.0-rc.3 和 Web 0.1.1-rc.2 的内嵌入口和模型列表。只在需要本机规划时下载 Ollama 和模型。
 
-在 Desktop 的第三方插件管理器中选择 `dsh-openskydive-0.3.2.tgz`。也可以在安装包所在目录执行下列命令之一。Desktop 用户先用 ⌘Q 完全退出应用。
+在 Desktop 的第三方插件管理器中选择 `dsh-openskydive-0.3.3.tgz`。也可以在安装包所在目录执行下列命令之一。Desktop 用户先用 ⌘Q 完全退出应用。
 
 ```sh
 # Desktop，使用应用自带的 CLI
-"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add "$PWD/dsh-openskydive-0.3.2.tgz"
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add "$PWD/dsh-openskydive-0.3.3.tgz"
 
 # Web
-dsh plugin --profile web add "$PWD/dsh-openskydive-0.3.2.tgz"
+dsh plugin --profile web add "$PWD/dsh-openskydive-0.3.3.tgz"
 ```
 
 重启对应的 DSH，在新会话里说「用 OpenSkydive 检查权限和本地模型状态」。如果只拿到了 Git 源码，先按下方开发步骤打包。直接从未构建的 Git 目录安装会缺少原生程序。
+
+## 常用任务
+
+在纸飞机面板选 **允许操作**，保持预期回执为空，输入或说出任务。看到「本机快捷操作」后点 **加入队列**，核对 Mac 控制条的操作和账号，再点 **开始**。这些操作无需下载视觉模型，不向模型发送截图。语音识别出快捷操作时会先保留草稿。
+
+| 任务 | 执行方式和结果 |
+| --- | --- |
+| 打开飞书 | 通过 macOS 启动，检查目标应用是否到了前台。 |
+| 打开飞书创建一个空的飞书文档 | 用本机已登录的 `lark-cli` 用户身份创建一份「未命名文档」，成功后任务列表显示链接。CLI 账号可能与桌面账号不同。结果不明时先查云空间，避免重复创建。 |
+| 打开浏览器看下今天的创业板指数 | 打开[东方财富行情页](https://quote.eastmoney.com/zs399006.html)，向腾讯行情查询 399006。仅展示北京时间当天的数据和时间戳，可能有延迟。 |
+| 微信文件传输助手消息 | 仅在面板提供可复制的草稿，不搜索联系人、不填入聊天框、不发送。单独要求打开微信时，仅在确认后启动应用。 |
+
+快捷操作使用本机规则匹配完整请求。其他桌面任务仍由选定的模型规划。请勿使用模拟输入操作微信，客户端可能触发安全保护。
 
 ## 第一次授权
 
@@ -124,7 +137,7 @@ npm pack
 
 短任务最多 4 步、3 分钟，长任务最多 24 步、15 分钟。时间从出队开始计算，包括等待授权和模型加载。单独使用工具的 `local` 和 `flow` 遵循各自的步数限制。
 
-任务文字、模式、回执条件、进度和状态保存在 `$DSH_HOME/openskydive/` 中的 `desktop-tasks.json` 或 `web-tasks.json`，默认 DSH_HOME 为 `~/.dsh`。手动运行 `npm run assistant` 的独立版仍使用 `~/Library/Application Support/dsh-openskydive/tasks.json`。文件为明文，权限为 0600。任务记录不保存截图、OCR 结果或模型原始输出。不要在任务中写入机密。要清除一条历史，在管理页点击对应行的垃圾桶。
+任务文字、模式、回执条件、进度、状态以及快捷操作返回的文档链接和行情保存在 `$DSH_HOME/openskydive/` 中的 `desktop-tasks.json` 或 `web-tasks.json`，默认 DSH_HOME 为 `~/.dsh`。手动运行 `npm run assistant` 的独立版仍使用 `~/Library/Application Support/dsh-openskydive/tasks.json`。文件为明文，权限为 0600。任务记录不保存截图、OCR 结果或模型原始输出。不要在任务中写入机密。要清除一条历史，在管理页点击对应行的垃圾桶。
 
 独立版浮窗默认关闭，任务页或菜单栏可随时打开。拖动标题调整位置，× 关闭，鼠标离开且无任务运行和语音输入时 8 秒后自动隐藏。点「退出桌面助手」结束助手。若有未完成的任务，重新打开后先检查现场，再手动重试。队列暂停只影响后续任务。运行中的任务可以在原生控制条暂停和修改指令。重试会创建一条新任务，已经执行的步骤可能被再次执行。
 

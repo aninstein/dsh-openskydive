@@ -1,5 +1,6 @@
 import React,{useState,useEffect,useRef} from 'react'
 import {PetStateMachine} from '../src/pet/PetStateMachine'
+import {direct,intent,outcomes} from '../src/intent.mjs'
 import {request} from './api'
 import {Icon} from './icons'
 import {Settings} from './Settings'
@@ -19,7 +20,27 @@ function remember(draft){
 }
 const controls={hold:'暂停队列',cancel:'停止当前任务'}
 const empty={jobs:[],models:[],held:false}
-const examples=['标出保存按钮','找到搜索框','指出当前选中的标签页']
+const examples=['标出保存按钮','打开飞书创建一个空白文档','查看今天的创业板指']
+
+function Receipt({job}){
+  const q=job.quote
+  if(job.result==='quote'&&q)return <small className="os-result">创业板指 399006 · {q.price} 点（{q.change}%） · 腾讯行情 {q.day} {q.time} 北京时间</small>
+  if(job.result==='doc-created'&&job.url)return <small className="os-result"><a href={job.url} target="_blank" rel="noreferrer">查看新建的飞书文档 ↗</a></small>
+  if(job.result==='draft')return <small>{outcomes.draft} {intent(job.goal)?.message}</small>
+  return outcomes[job.result]?<small>{outcomes[job.result]}</small>:null
+}
+
+function Draft({plan}){
+  const [copied,mark]=useState('')
+  async function copy(){
+    try{await navigator.clipboard.writeText(plan.message);mark('已复制')}
+    catch{mark('请选中文字复制')}
+  }
+  return <div className="os-callout os-access-line">
+    <div>{plan.message||'请在微信里手动操作。'}<small>只提供文字，插件不会操作微信或发送消息。</small></div>
+    {plan.message&&<button onClick={copy}>{copied||'复制草稿'}</button>}
+  </div>
+}
 
 function useCompanion(data) {
   const [state,change]=useState('IDLE')
@@ -62,7 +83,7 @@ function Jobs({data,run,busy}) {
       {!jobs.length && <div className="os-empty"><Icon name="list" size={25}/>{data.jobs.length?'没有匹配的任务':'还没有任务，试试上面的语音指令或示例。'}</div>}
       {jobs.map(j=><div className="os-job" key={j.id}>
         <Icon name={j.kind==='short'?'bolt':'list'}/>
-        <div><strong>{j.goal}</strong><small>{j.kind==='short'?'短任务':'长任务'} · {j.mode==='guide'?'仅指引':'允许操作'} · {j.remote?.model || data.models.find(m=>m.id===j.model)?.name} · {j.completed}/{j.limit} 步{j.result?.startsWith('API ') && ' · '+j.result}</small></div>
+        <div><strong>{j.goal}</strong><small>{j.kind==='short'?'短任务':'长任务'} · {j.mode==='guide'?'仅指引':'允许操作'} · {direct(j)?'本机快捷操作':j.remote?.model || data.models.find(m=>m.id===j.model)?.name} · {j.completed}/{j.limit} 步{j.result?.startsWith('API ') && ' · '+j.result}</small><Receipt job={j}/></div>
         <span data-state={j.state}>{names[j.state]}</span>
         {active(j)?<button disabled={busy} onClick={()=>run('cancel',{id:j.id})}>取消</button>:
           <><button disabled={busy} aria-label="重试" title="按原配置重试" onClick={()=>run('retry',{id:j.id})}><Icon name="retry"/></button>
@@ -85,10 +106,14 @@ function Launcher({sessionId,navigate}) {
   const [listening,record]=useState(false)
   const dialog=useRef(), editor=useRef(), revision=useRef(0), voice=useRef(0)
   const model=data.models.find(m=>m.id===data.model)
-  const ready=!!(remote||model?.ready)
+  const suggestion=intent(goal)
+  const manual=['draft','manual'].includes(suggestion?.routine)
+  const switchMode=suggestion&&!manual&&mode==='guide'
+  const plan=direct({goal,mode,until})
+  const ready=!!(remote||model?.ready||plan)
   const pet=useCompanion(data)
   const blocked=data.blocked && mode==='control'
-  const needsAccess=os && os.accessibility!=='allowed' && (mode==='control'||os.screen!=='allowed')
+  const needsAccess=!plan && !switchMode && os && os.accessibility!=='allowed' && (mode==='control'||os.screen!=='allowed')
   const detail=settings||permissions
   const working=data.jobs.some(active)
   function open(){
@@ -169,7 +194,7 @@ function Launcher({sessionId,navigate}) {
     }catch(e){warn(e.message);return false}finally{wait(false)}
   }
   async function add(text=goal,type=kind){
-    if(!text.trim()||!ready||blocked)return
+    if(!text.trim()||blocked||manual||switchMode||(!ready&&!direct({goal:text,mode,until})))return
     if(await run('add',{goal:text,kind:type,mode,until:mode==='control'?until:'',model:data.model,remote})){
       setGoal('');receipt('')
       if(!data.held&&!working)close()
@@ -196,7 +221,7 @@ function Launcher({sessionId,navigate}) {
       if(heard.action==='add'){
         if(heard.kind)length(heard.kind)
         setGoal([goal,heard.goal].filter(Boolean).join(' '))
-        if(!goal&&!until&&ready&&!blocked)await add(heard.goal,heard.kind||kind)
+        if(!goal&&!until&&ready&&!blocked&&!intent(heard.goal))await add(heard.goal,heard.kind||kind)
       }
     }catch(e){if(id===voice.current)warn(e.message)}
     finally{if(id===voice.current){voice.current++;record(false)}}
@@ -230,7 +255,8 @@ function Launcher({sessionId,navigate}) {
               </select>
               <span style={{flex:1}}/>
               <button disabled={busy} className={listening?'os-danger':''} onClick={listen} title="本机普通话识别，停顿约 1.6 秒后提交"><Icon name="wave"/>{listening?'取消收音':'语音'}</button>
-              {!ready&&model?<button className="os-primary" disabled={!!data.preparing||busy||listening} onClick={()=>run('prepare',{id:model.id})}>{data.preparing||'下载 '+model.size}</button>:
+              {manual?null:switchMode?<button className="os-primary" disabled={listening||busy} onClick={()=>access('control')}>切换到允许操作</button>:
+              !ready&&model?<button className="os-primary" disabled={!!data.preparing||busy||listening} onClick={()=>run('prepare',{id:model.id})}>{data.preparing||'下载 '+model.size}</button>:
                 <button className="os-primary" disabled={!goal.trim()||busy||!ready||blocked||listening} onClick={()=>add()}><Icon name="plus"/>加入队列</button>}
             </footer>
           </section>
@@ -242,7 +268,10 @@ function Launcher({sessionId,navigate}) {
             <button className="os-permissions" disabled={busy||listening} onClick={()=>inspect(true)}>权限检查</button>
             <button disabled={busy||listening} onClick={()=>configure(true)}><Icon name="gear"/>配置在线 API</button>
           </div>
-          {(blocked||needsAccess)&&<div className="os-callout os-access-line" role="status">
+          {manual&&<Draft key={goal} plan={suggestion}/>}
+          {switchMode&&<p>仅指引不会打开应用。请先切换到「允许操作」，再加入队列。</p>}
+          {plan&&!manual&&<p>本机快捷操作 · {plan.routine==='document'?'使用飞书 CLI 当前账号新建一份空白文档':plan.routine==='chinext'?'打开东方财富并查询腾讯行情':plan.routine==='wechat'?'仅启动微信，不读取聊天或模拟输入':'通过 macOS 打开应用'}，在控制条点「开始」确认。</p>}
+          {!manual&&(blocked||needsAccess)&&<div className="os-callout os-access-line" role="status">
             <div>{blocked?'DSH 尚未允许请求键鼠控制':mode==='control'?'点击和输入需要 Mac 辅助功能权限':'请允许屏幕录制或辅助功能，才能定位控件'}
               {blocked&&<small>只想标出位置？切换到「仅指引」即可。</small>}</div>
             {blocked&&navigate&&<button disabled={listening} onClick={openDSH}>打开 DSH 设置</button>}
@@ -250,9 +279,9 @@ function Launcher({sessionId,navigate}) {
           </div>}
           {data.held&&<p className="os-note">队列已暂停。准备好后点右上角「继续队列」。</p>}
           {(error||data.problem)&&<p role="alert">{error||data.problem}</p>}
-          {!data.jobs.length && !goal && !listening && <div className="os-examples">{examples.map(text=><button key={text} onClick={()=>{setGoal(text);editor.current.focus()}}>{text}</button>)}</div>}
+          {!goal && !listening && <div className="os-examples">{examples.map(text=><button key={text} onClick={()=>{setGoal(text);editor.current.focus()}}>{text}</button>)}</div>}
           <Jobs data={data} run={run} busy={busy}/>
-          <p className="os-note">{remote?'在线发送任务和屏幕文字'+(remote.images?'及整屏截图':''):'屏幕内容留在本机'} · 切到目标窗口后，在 Mac 控制条点「开始」。双按 Esc 停止。</p>
+          {!plan&&!switchMode&&<p className="os-note">{remote?'在线发送任务和屏幕文字'+(remote.images?'及整屏截图':''):'屏幕内容留在本机'} · 切到目标窗口后，在 Mac 控制条点「开始」。双按 Esc 停止。</p>}
         </>}
       </div>}
     </dialog>

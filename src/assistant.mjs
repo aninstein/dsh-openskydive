@@ -1,3 +1,5 @@
+import { runRoutine } from './routines.mjs'
+import { direct } from './intent.mjs'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { homedir } from 'node:os'
@@ -9,7 +11,9 @@ import { catalog, defaultModel, selectModel, selectedModel } from './models.mjs'
 import { TaskQueue } from './tasks.mjs'
 
 export async function runDesktop(job, signal, progress, blocked = () => false) {
-  if (!job.remote && !ready(job.model)) throw Error('请先准备本地模型')
+  const plan=direct(job)
+  if (plan && ['draft','manual'].includes(plan.routine))return runRoutine(plan,null,signal)
+  if (!plan && !job.remote && !ready(job.model)) throw Error('请先准备本地模型')
   const bridge = new Bridge()
   const stopped = new AbortController()
   bridge.closed.then(() => stopped.abort())
@@ -19,6 +23,7 @@ export async function runDesktop(job, signal, progress, blocked = () => false) {
     return bridge.send(request, combined)
   }
   try {
+    if (plan) return await runRoutine(plan,send,combined)
     if (job.remote) return await runLocal(null, send, { ...job, rounds: job.limit }, combined, progress)
     return await withModel(combined, api => runLocal(api, send, { ...job, rounds: job.limit }, combined, progress))
   } finally { await bridge.stop() }
@@ -68,7 +73,7 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
         finally { preparing = false; refresh() }
       } else if (queue && !demo) {
         if (command.op === 'add') {
-          if (!command.remote && !ready(model)) return refresh('请先下载本地模型')
+          if (!direct(command) && !command.remote && !ready(model)) return refresh('请先下载本地模型')
           command.model = model
         }
         if (command.mode === 'control' && blocked()) return refresh('DSH 已禁止系统输入')

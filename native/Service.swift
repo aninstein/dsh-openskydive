@@ -3,6 +3,7 @@ import AppKit
 struct Request: Decodable {
     let op: String
     let permission: String?
+    let routine: String?
     let profile: ProfileInput?
     let remote: OnlineReference?
     let instructions, prompt, jpeg: String?
@@ -48,8 +49,8 @@ final class Service {
         }
     }
 
-    private func begin(_ request: Request) async throws {
-        guard bar == nil, let goal = request.goal, (!goal.isEmpty || request.local == true),
+    private func begin(_ request: Request, shortcut: String? = nil) async throws {
+        guard bar == nil, let goal = shortcut ?? request.goal, (!goal.isEmpty || request.local == true),
               let screen = NSScreen.screens.first else { throw Failure("无效的会话或没有主屏幕") }
         let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/dsh-openskydive")
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
@@ -58,7 +59,7 @@ final class Service {
             if lease >= 0 { close(lease); lease = -1 }
             throw Failure("无法独占桌面，请先结束其他 OpenSkydive 任务")
         }
-        control = request.mode == "control"
+        control = shortcut != nil || request.mode == "control"
         images = request.image == true
         var destination: String?
         if let ref = request.remote {
@@ -70,9 +71,10 @@ final class Service {
                 (images ? "及整屏截图。" : "。不发送截图。")
         }
         let panel = Controls(goal: request.local == true || online != nil ? goal : String(goal.prefix(90)),
-            control:control, image:images, local:request.local == true, screen:screen, online:destination)
+            control:control, image:images, local:request.local == true, screen:screen, online:destination, shortcut:shortcut)
         bar = panel
         while !panel.approved { try await Task.sleep(for: .milliseconds(50)) }
+        if shortcut != nil {return}
         if control {
             await PrivacyAccess.accessibility.prompt()
             if !AXIsProcessTrusted() { throw Failure("打开纸飞机 → 权限检查，允许辅助功能后重试。") }
@@ -88,6 +90,7 @@ final class Service {
               let pid = observedPID, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
               ProcessInfo.processInfo.systemUptime - issued < 90 else { throw Failure("画面已过期或前台应用已变，请重新观察") }
         if control {
+            guard !isWeChat(NSWorkspace.shared.frontmostApplication?.bundleIdentifier) else {throw Failure("请手动操作微信")}
             guard AXIsProcessTrusted(), !secureInput(pid) else { throw Failure("辅助功能不可用或当前是密码输入框，请手动处理") }
             if let old = observedWindow {
                 guard let current = focusedWindow(pid), CFEqual(old, current) else { throw Failure("焦点窗口已变化，请重新观察") }
@@ -101,6 +104,7 @@ final class Service {
         guard let app = NSWorkspace.shared.frontmostApplication,
               display.id == CGMainDisplayID(), display.bounds == CGDisplayBounds(display.id)
         else { throw Failure("屏幕已变化，请结束并重新开始") }
+        guard !isWeChat(app.bundleIdentifier) else { throw Failure("请手动操作微信") }
         panel.show("查看中 · \(app.localizedName ?? "")")
         let pid = app.processIdentifier
         let ax = AXIsProcessTrusted()
@@ -143,6 +147,11 @@ final class Service {
     func handle(_ request: Request) async throws -> JSON {
         if ["accessStatus","accessPrompt","accessSettings"].contains(request.op) {
             return try await PrivacyAccess.handle(request)
+        }
+        if request.op == "routine" {
+            guard let routine=Routine(rawValue:request.routine ?? ""), request.remote==nil,request.local==nil else{throw Failure("未知快捷任务")}
+            try await begin(request,shortcut:routine.summary())
+            return try await routine.run(bar!)
         }
         if request.op == "listen" { return await listenOnce() }
         if let profile = request.profile { return try await profile.handle(request.op) }

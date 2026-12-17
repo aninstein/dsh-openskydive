@@ -1,3 +1,4 @@
+import { direct } from './intent.mjs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { Bridge } from './bridge.mjs'
@@ -86,7 +87,7 @@ export class EmbeddedBoard {
         },model).catch(()=>{this.problem='下载中断，请检查网络后重试。'}).finally(()=>{this.preparing=''})
       }
     } else if (op === 'add') {
-      if (!input.remote && (model !== input.model || !ready(model))) throw Error('请检查所选模型')
+      if (!direct(input) && !input.remote && (model !== input.model || !ready(model))) throw Error('请检查所选模型')
       if (this.blocked() && input.mode === 'control') throw Error('DSH 已禁止系统输入')
       queue.add({goal:input.goal,kind:input.kind,mode:input.mode,until:input.until,model,remote:input.remote})
     } else if (op === 'hold') {

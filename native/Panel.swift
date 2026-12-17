@@ -25,7 +25,7 @@ final class Controls: NSObject {
     var lastActivity = ProcessInfo.processInfo.systemUptime
     var delay: UInt64 { [280, 90, 25][max(0, speed.selectedSegment)] }
 
-    init(goal: String, control: Bool, image: Bool, local: Bool, screen: NSScreen, visible: Bool = true, online: String? = nil) {
+    init(goal: String, control: Bool, image: Bool, local: Bool, screen: NSScreen, visible: Bool = true, online: String? = nil, shortcut: String? = nil) {
         originalGoal = goal
         super.init()
         panel.level = .floating
@@ -65,6 +65,10 @@ final class Controls: NSObject {
         edit.isHidden = true
         if local || online != nil {
             status.stringValue = destination + (control ? "允许操作鼠标和键盘。" : "") + "请切到目标窗口再开始。"
+        }
+        if let shortcut {
+            status.stringValue = shortcut + "\n点「开始」执行此操作，无需切换窗口。"
+            options.isHidden = true
         }
         let stack = NSStackView(views: [row, task, status, options, edit])
         stack.orientation = .vertical

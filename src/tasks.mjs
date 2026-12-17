@@ -99,10 +99,15 @@ export class TaskQueue {
         signal.throwIfAborted()
         job.completed = result.completed
         job.result = result.status
-        job.state = ['marked','matched'].includes(result.status) ? 'done' : 'review'
-      } catch {
+        if(result.status==='doc-created')job.url=result.url
+        if(result.status==='quote')job.quote=result.quote
+        job.state = ['marked','matched','opened','quote','doc-created'].includes(result.status) ? 'done' : 'review'
+      } catch (error) {
         job.state = control.signal.aborted ? 'cancelled' : 'interrupted'
-        job.result = timed.aborted ? 'timeout' : (control.signal.aborted ? 'cancelled' : 'interrupted')
+        job.result = timed.aborted ? 'timeout' : control.signal.aborted ? 'cancelled'
+          : error.message?.includes('无法独占桌面') ? 'desktop-busy'
+          : error.message?.includes('DSH 已禁止') ? 'input-blocked'
+          : error.message?.includes('OpenSkydive 已停止') ? 'user-stopped' : 'interrupted'
       } finally {
         // Wait for the helper to release the desktop before the next job starts.
         if (job.state !== 'done') this.held = true

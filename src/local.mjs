@@ -106,6 +106,12 @@ export async function runLocal(api, send, { goal, mode, until, remote, model = s
     return report('step-limit')
   } catch (error) {
     signal.throwIfAborted()
+    if (/手动操作微信/.test(error.message)) return report('manual')
+    if (/指定目标|同名目标/.test(error.message)) return report('target-missing')
+    if (/辅助功能|屏幕录制/.test(error.message)) return report('need-access')
+    if (/前台|切换应用/.test(error.message)) return report('focus-changed')
+    if (/无法独占桌面/.test(error.message)) return report('desktop-busy')
+    if (/DSH 已禁止/.test(error.message)) return report('input-blocked')
     if (remote && /^API (401|403|404|429|5\d\d)$/.test(error.message)) return report(error.message)
     if (remote) return report('online-failed')
     return report('stopped-or-failed')

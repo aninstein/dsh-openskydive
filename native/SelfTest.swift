@@ -4,6 +4,10 @@ import AppKit
 @MainActor func selfTest() throws {
     _ = NSApplication.shared
     try testOnlineAndVoice()
+    guard isWeChat("com.tencent.xinWeChat"),isWeChat("com.tencent.xinwechat.xplayer"),
+          !isWeChat("com.electron.lark") else {throw Failure("application protection failed")}
+    let chat = try JSONDecoder().decode(Action.self, from:Data(#"{"kind":"open","text":"com.tencent.xinWeChat"}"#.utf8))
+    if (try? chat.validate(Display(CGMainDisplayID()),control:true)) != nil {throw Failure("model may not launch WeChat")}
     let screen = Display(CGMainDisplayID())
     let p = try screen.global(screen.width/2, screen.height/2)
     guard screen.pixel(p) == [screen.width/2, screen.height/2] else { throw Failure("coordinate conversion failed") }
