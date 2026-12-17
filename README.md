@@ -1,0 +1,90 @@
+# DSH OpenSkydive
+
+**ChatGPT Skydive 的开源平替 · 面向 macOS 的 Realtime 实时代码与桌面自动化平台**
+
+用一句话改变正在运行的代码。OpenSkydive 把 DeepSeek Harness、本机视觉模型和桌面小助手连在一起。你可以看着图形随代码变化，随时暂停、改口，或接手操作。
+
+[观看 22 秒本机实录](https://github.com/aninstein/dsh-openskydive/raw/refs/heads/main/docs/media/openskydive.mp4)　·　[快速开始](#快速开始)　·　[任务管理](#任务管理)　·　[技术对比](docs/comparison.md)　·　[English](docs/README.en.md)
+
+[![Orbit Lab 实录。Qwen3-VL 点击 9 瓣、青瓷、光带，JavaScript 实时重绘。点击观看原速视频。](docs/media/orbit.gif)](docs/media/openskydive.mp4)
+
+> **试试这句话**　依次点击「9 瓣」「青瓷」「光带」，更新图案。
+
+上图是 2 倍速预览。[原速 MP4](docs/media/openskydive.mp4) 从任务管理页开始，展示三次点击和最终回执。本机 Qwen3-VL 读取示例窗口截图和控件，逐步选择目标。每次点击都会改变 JavaScript 参数，JavaScriptCore 随即重新计算曲线。
+
+[Orbit Lab](examples/OrbitLab) 是随仓库提供的实时代码示例。它只接受自己窗口内的按钮点击，画面中的指针用于展示模型选中的位置。常规桌面模式会移动真实鼠标。项目独立开发，与 OpenAI 无隶属关系，未做与 [Skydive](https://openai.com/index/meet-skydive/) 的同条件速度测试。
+
+## 快速开始
+
+需要 **macOS 14+、Node.js 22.19+、Xcode Command Line Tools**。推荐 Apple Silicon 和 Node.js 24。录制示例需要 macOS 15+，使用普通桌面功能无需录制视频。
+
+```sh
+git clone https://github.com/aninstein/dsh-openskydive.git
+cd dsh-openskydive
+npm run build
+npm run assistant
+```
+
+启动后会出现桌面小助手和任务管理页。第一次使用本地模式，在任务页点 **下载模型**，或在终端执行 `npm run setup:local`。首次下载约 3.5 GB，不需要另外安装 Ollama 或提供 API Key。
+
+| 想先试什么 | 怎么做 |
+| --- | --- |
+| 复现上面的代码演示 | 准备好模型后，在仓库运行 `npm run demo`。需要 macOS 15+ 和屏幕录制权限。 |
+| 找到一个按钮 | 打开目标窗口，新建短任务「标出保存按钮」，选「仅指引」。切回目标窗口后在控制条点「开始」。 |
+| 跟着界面执行多步操作 | 选「长任务」和「允许操作」，填写目标及预期回执。每批操作默认需要你确认。 |
+| 接入现有 DSH 模型 | 按下方步骤安装插件，使用 `start`、`act` 或 `flow`。这条路径不需要下载 Qwen。 |
+
+### 安装到 DeepSeek Harness
+
+在仓库根目录运行 `npm pack`，生成内含原生程序的安装包。在 Desktop 插件管理器中选择这个文件，或退出桌面版后执行以下命令。Desktop 和 Web 使用各自的配置，只装你使用的一端即可。
+
+```sh
+# Desktop
+dsh plugin --profile desktop add "$PWD/dsh-openskydive-0.1.0.tgz"
+
+# Web
+dsh plugin --profile web add "$PWD/dsh-openskydive-0.1.0.tgz"
+```
+
+重启 DSH，打开新对话，说 **「调用 openskydive 的 assistant，打开桌面小助手和任务管理。」** 插件会注册同名工具和技能。已有 Spacedive 用户可以复用同版本的模型缓存。[安装细节、参数和常见问题](docs/guide.md)
+
+## 任务管理
+
+<img src="docs/media/assistant.png" width="330" alt="OpenSkydive 桌面小助手，显示执行进度、停止、任务列表及新任务按钮">
+
+浮窗可以拖动。点 **＋** 创建任务，点列表图标回到管理页，点红色停止按钮中止当前任务。关闭管理窗口会保留小助手。任务页可以按类型筛选、搜索、取消、重试和移除记录。
+
+| 任务类型 | 单次上限 | 适用场景 |
+| --- | --- | --- |
+| **短任务** | 4 步，3 分钟 | 指出控件、切换选项、修改一个参数 |
+| **长任务** | 24 步，15 分钟 | 跨页面操作、调整多项配置、等待并核对结果 |
+
+![OpenSkydive 任务管理。演示任务在第 3 步收到回执并结束，长任务的 24 步是上限。](docs/media/tasks.png)
+
+同一时间只有一个任务使用桌面。短任务优先，连续执行三个短任务后，等待中的长任务会获得下一次机会。**暂停队列**会阻止下一项启动。要打断当前操作，请使用控制条的「暂停」或「停止」。
+
+每一步都读取新画面。看到预设回执或完成标注后，任务记为已完成。若只有模型口头报告完成，任务会进入「待核对」。重启后未完成的任务不会自动重放。[调度实现](src/tasks.mjs) · [队列测试](tests/tasks.test.mjs)
+
+## Realtime 如何工作
+
+- **本机视觉循环**　[原生助手](native/Service.swift) 用 ScreenCaptureKit、辅助功能和 Vision OCR 观察屏幕。[本机规划器](src/local.mjs) 每次生成一个结构化动作，执行后重新观察。
+- **DSH 流式执行**　[流式规划器](src/flow.mjs) 收到一行完整、有效的动作后即可执行。下一批会在新画面上重新定位。单批最多 8 步，一次流式调用最多 16 步。
+- **实时代码反馈**　[示例渲染器](examples/OrbitLab/Canvas.swift) 将控件值写入预设 JavaScript 函数并即时绘制结果。可以修改函数，运行演示，对比同一条指令产生的变化。
+
+## 权限与数据
+
+- **先隐藏敏感信息。** 常规桌面模式按需读取整个主屏。屏幕录制权限用于观察，辅助功能权限用于控件和键鼠。首次授权后可能要重启宿主。双按 Esc 或点击停止可以中断，已经执行的操作不会撤销。
+- **本机模式**将截图和控件交给本机推理进程。任务页在本地保存任务文字、回执条件和执行进度。想让任务正文也留在 Mac 上，请直接在助手里输入。已经发到 DSH 的消息仍由 DSH 处理。
+- **DSH 模式**会将可见文字交给当前模型，显式开启图像后还会传递截图。浏览器语音识别可能使用在线服务。付款、发送、删除、授权及密码输入请手动接管。
+- 当前支持主屏、文字和听写输入。连续语音边说边做、多屏控制和与系统鼠标分离的桌面操作仍未提供。
+
+## 开发与复现
+
+```sh
+npm run doctor       # 检查当前启动程序的系统权限
+npm test             # 工具、执行边界、任务调度与原生自检
+npm run test:model   # 真实本地模型，使用合成画面
+npm run record       # 只录制演示窗口，输出到 bin/recording-*
+```
+
+[详细使用手册](docs/guide.md) · [三方源码对比与复现方法](docs/comparison.md) · [贡献指南](CONTRIBUTING.md) · [来源及第三方声明](NOTICE.md) · [GPL v3](LICENSE)

@@ -1,0 +1,29 @@
+# DSH OpenSkydive
+
+An open-source alternative to ChatGPT Skydive for macOS. OpenSkydive connects DeepSeek Harness to a floating desktop assistant, a local vision model and a realtime coding playground.
+
+[Watch the original screen recording](media/openskydive.mp4) · [中文](../README.md) · [Source comparison](comparison.md)
+
+[![A local model selects nine petals, celadon and a ribbon effect in Orbit Lab.](media/orbit.gif)](media/openskydive.mp4)
+
+The GIF plays at twice the recorded speed. The video shows the actual queue and Qwen3-VL selecting controls from the example window. Each click changes parameters in JavaScriptCore. The example confines input to its own window. Desktop control uses the system pointer and keyboard.
+
+## Run locally
+
+Use macOS 14+, Node.js 22.19+ and Xcode Command Line Tools. The demo and recorder require macOS 15+. Apple silicon and Node 24 are recommended.
+
+```sh
+git clone https://github.com/aninstein/dsh-openskydive.git
+cd dsh-openskydive
+npm run build
+npm run setup:local
+npm run assistant
+```
+
+The first model download is about 3.5 GB. Run `npm run demo` to reproduce the example. Run `npm pack` to build the plugin archive, install it in the DSH plugin manager, then restart DSH and ask it to call `openskydive` with `op=assistant`. The current desktop UI is in Chinese.
+
+Quick tasks have a four-step, three-minute limit. Long tasks get 24 steps and 15 minutes. The queue runs one task at a time. The next waiting long task gets priority after three short tasks. A missing confirmation or an interruption holds the queue for review.
+
+Hide sensitive content before starting. Standard desktop mode reads the main display. The local planner keeps screen observations on the machine. The task manager stores prompts and progress locally. DSH planning can send visible text and opt-in screenshots to your configured provider. Dictation may use a network service. Press Escape twice or select Stop to interrupt. Completed operations are not rolled back.
+
+This independent project does not include OpenAI models or claim matching speed. See [notices](../NOTICE.md) and [license](../LICENSE).

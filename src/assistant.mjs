@@ -1,0 +1,74 @@
+import { spawn } from 'node:child_process'
+import { createInterface } from 'node:readline'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { Bridge, executable } from './bridge.mjs'
+import { runLocal } from './local.mjs'
+import { withModel, ready, prepare } from './ollama.mjs'
+import { TaskQueue } from './tasks.mjs'
+
+export async function runDesktop(job, signal, progress, blocked = () => false) {
+  if (!ready()) throw Error('请先准备本地模型')
+  const bridge = new Bridge()
+  const stopped = new AbortController()
+  bridge.closed.then(() => stopped.abort())
+  const combined = AbortSignal.any([signal, stopped.signal])
+  const send = request => {
+    if (job.mode === 'control' && blocked()) throw Error('DSH 已禁止系统输入')
+    return bridge.send(request, combined)
+  }
+  try {
+    return await withModel(combined, api => runLocal(api, send, { ...job, rounds: job.limit }, combined, progress))
+  } finally { await bridge.stop() }
+}
+
+// The panel initiates queue operations. DSH receives no task history or screenshots.
+export function launchAssistant({ blocked = () => false, binary = executable, demo } = {}) {
+  const ui = spawn(binary, ['--assistant', ...(demo ? [demo.recording] : [])], { stdio:['pipe','pipe','inherit'] })
+  const lifetime = new AbortController()
+  let queue
+  let preparing = false
+  const write = message => {
+    if (!lifetime.signal.aborted && ui.stdin.writable) ui.stdin.write(JSON.stringify(message) + '\n')
+  }
+  const update = (state, error = '') => write({ ...state, error, ready: ready(), preparing, blocked: blocked() })
+  const refresh = error => update({ jobs: queue.jobs, held: queue.held }, error)
+  const closed = new Promise(resolve => ui.once('close', async () => {
+    lifetime.abort()
+    queue?.stop()
+    await queue?.idle
+    resolve()
+  }))
+  ui.stdin.on('error', () => ui.kill())
+  ui.on('error', () => lifetime.abort())
+  const started = Promise.withResolvers()
+  closed.then(() => started.reject(Error('桌面助手已关闭或启动失败')))
+  createInterface({input:ui.stdout}).on('line', async line => {
+    try {
+      const command = JSON.parse(line)
+      if (command.op === 'quit') { ui.kill(); return }
+      if (command.op === 'existing') return started.resolve('focused')
+      if (command.op === 'ready' && !queue) {
+        queue = new TaskQueue({
+          file:demo ? null : join(homedir(),'Library/Application Support/dsh-openskydive/tasks.json'),
+          run: demo?.run ?? ((...args) => runDesktop(...args, blocked)), update
+        })
+        started.resolve('opened')
+        if (demo) await demo.start(queue, write)
+      } else if (command.op === 'prepare' && !preparing && !ready()) {
+        preparing = true
+        refresh()
+        try { await prepare(lifetime.signal) }
+        finally { preparing = false; refresh() }
+      } else if (queue && !demo) {
+        if (command.op === 'add' && !ready()) return refresh('请先下载本地模型')
+        if (command.mode === 'control' && blocked()) return refresh('DSH 已禁止系统输入')
+        queue.command(command)
+      }
+    } catch (err) {
+      if (!queue) { started.reject(err); ui.kill() }
+      else refresh('操作未完成，请检查模型、任务输入和本机权限。')
+    }
+  })
+  return { started:started.promise, closed, show:()=>write({show:true}), stop:()=>{ui.kill();return closed} }
+}

@@ -1,0 +1,198 @@
+import AppKit
+
+struct Request: Decodable {
+    let op: String
+    let mode, goal, frame: String?
+    let image, ocr, local: Bool?
+    let actions: [Action]?
+}
+
+func reply(_ result: JSON) {
+    var data = (try? JSONSerialization.data(withJSONObject: result)) ?? Data("{\"error\":\"invalid result\"}".utf8)
+    data.append(10)
+    FileHandle.standardOutput.write(data)
+}
+
+@MainActor
+final class Service {
+    private var bar: Controls?
+    // One desktop lease across the queue, the CLI and all DSH profiles.
+    private var lease: Int32 = -1
+    deinit { if lease >= 0 { close(lease) } }
+    private var control = false
+    private var images = false
+    private var frame: String?
+    private var observedPID: pid_t?
+    private var observedWindow: AXUIElement?
+    private let display = Display(CGMainDisplayID())
+    private var issued: TimeInterval = 0
+
+    func receive() {
+        DispatchQueue.global().async {
+            guard let line = readLine() else {
+                DispatchQueue.main.async { terminateHelper() }
+                return
+            }
+            Task { @MainActor in
+                do {
+                    let req = try JSONDecoder().decode(Request.self, from: Data(line.utf8))
+                    reply(try await self.handle(req))
+                } catch { reply(["error": error.localizedDescription]) }
+                self.receive()
+            }
+        }
+    }
+
+    private func begin(_ request: Request) async throws {
+        guard bar == nil, let goal = request.goal, (!goal.isEmpty || request.local == true),
+              let screen = NSScreen.screens.first else { throw Failure("无效的会话或没有主屏幕") }
+        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/dsh-openskydive")
+        try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        lease = open(dir.appendingPathComponent("desktop.lock").path, O_CREAT | O_RDWR, 0o600)
+        guard lease >= 0, flock(lease,LOCK_EX|LOCK_NB) == 0 else {
+            if lease >= 0 { close(lease); lease = -1 }
+            throw Failure("无法独占桌面，请先结束其他 OpenSkydive 任务")
+        }
+        control = request.mode == "control"
+        images = request.image == true
+        let panel = Controls(goal: request.local == true ? goal : String(goal.prefix(90)), control: control, image: images, local: request.local == true, screen: screen)
+        bar = panel
+        while !panel.approved { try await Task.sleep(for: .milliseconds(50)) }
+        if !AXIsProcessTrusted() {
+            let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+            _ = AXIsProcessTrustedWithOptions(options)
+        }
+        if !CGPreflightScreenCaptureAccess() { _ = CGRequestScreenCaptureAccess() }
+        if control && !AXIsProcessTrusted() { throw Failure("请在系统设置 → 隐私与安全性 → 辅助功能中授权，然后重新开始") }
+        if !AXIsProcessTrusted() && !CGPreflightScreenCaptureAccess() {
+            throw Failure("请在隐私与安全性中授权屏幕录制或辅助功能，再重新开始")
+        }
+    }
+
+    private func verify() throws {
+        guard display.id == CGMainDisplayID(), display.bounds == CGDisplayBounds(display.id),
+              let pid = observedPID, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              ProcessInfo.processInfo.systemUptime - issued < 90 else { throw Failure("画面已过期或前台应用已变，请重新观察") }
+        if control {
+            guard AXIsProcessTrusted(), !secureInput(pid) else { throw Failure("辅助功能不可用或当前是密码输入框，请手动处理") }
+            if let old = observedWindow {
+                guard let current = focusedWindow(pid), CFEqual(old, current) else { throw Failure("焦点窗口已变化，请重新观察") }
+            }
+        }
+    }
+
+    private func observe(_ request: Request, _ panel: Controls) async throws -> JSON {
+        frame = nil
+        while panel.paused { try await Task.sleep(for: .milliseconds(50)) }
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              display.id == CGMainDisplayID(), display.bounds == CGDisplayBounds(display.id)
+        else { throw Failure("屏幕已变化，请结束并重新开始") }
+        panel.show("查看中 · \(app.localizedName ?? "")")
+        let pid = app.processIdentifier
+        let ax = AXIsProcessTrusted()
+        if ax && secureInput(pid) { throw Failure("请手动完成密码输入，再重新观察") }
+        let win = ax ? focusedWindow(pid) : nil
+        var result: JSON = ["app": app.localizedName ?? "", "width": display.width, "height": display.height,
+                            "mode": control ? "control" : "guide", "accessibility": ax,
+                            "screenRecording": CGPreflightScreenCaptureAccess()]
+        if let win {
+            result["controls"] = await Task.detached { [display] in controls(win, display) }.value
+        }
+        let wantImage = images && request.image == true
+        if CGPreflightScreenCaptureAccess() && (request.ocr != false || wantImage) {
+            do {
+                let image = try await display.capture()
+                if wantImage {
+                    let jpeg = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: 0.78])
+                    result["jpeg"] = jpeg?.base64EncodedString()
+                }
+                if request.ocr != false {
+                    result["ocr"] = try await Task.detached { [display] in try display.recognize(image) }.value
+                }
+            } catch { result["captureError"] = error.localizedDescription }
+        }
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { throw Failure("正在切换应用，请重新观察") }
+        if let note = panel.feedback {
+            result["userCorrection"] = note
+            panel.feedback = nil
+        }
+        let token = UUID().uuidString
+        frame = token
+        issued = ProcessInfo.processInfo.systemUptime
+        observedPID = pid
+        observedWindow = win
+        result["frame"] = token
+        panel.show("\(app.localizedName ?? "") · 等待下一步")
+        return result
+    }
+
+    func handle(_ request: Request) async throws -> JSON {
+        if request.op == "start" { try await begin(request) }
+        guard let panel = bar, panel.approved else { throw Failure("请先开始会话") }
+        panel.lastActivity = ProcessInfo.processInfo.systemUptime
+        var completed = 0
+        var interruption: String?
+        if request.op == "act" {
+            guard let frame, request.frame == frame, let list = request.actions, (1...8).contains(list.count)
+            else { throw Failure("请使用最新的 frame 及 1–8 个动作") }
+            self.frame = nil
+            for action in list { try action.validate(display, control: control) }
+            do {
+                try await panel.check()
+                try verify()
+                if list.contains(where: { !["mark","wait"].contains($0.kind) }) {
+                    try await panel.confirm(list.map(\.summary).joined(separator: "  →  "))
+                }
+                for action in list {
+                    try await perform(action, display, panel, verify: verify)
+                    completed += 1
+                }
+                try await Task.sleep(for: .milliseconds(160))
+            } catch { interruption = error.localizedDescription }
+            if list.last?.kind == "mark" && interruption == nil {
+                try await Task.sleep(for: .milliseconds(3200))
+            }
+        } else if !["start","observe"].contains(request.op) { throw Failure("未知请求") }
+        do {
+            var result = try await observe(request, panel)
+            if request.op == "act" { result["completed"] = completed }
+            result["interrupted"] = interruption
+            return result
+        } catch {
+            if request.op != "act" { throw error }
+            return ["completed": completed, "interrupted": interruption ?? error.localizedDescription,
+                    "observeError": error.localizedDescription]
+        }
+    }
+}
+
+@main
+struct OpenSkydive {
+    @MainActor static func main() {
+        if CommandLine.arguments.contains("--doctor") {
+            reply(["accessibility": AXIsProcessTrusted(), "screenRecording": CGPreflightScreenCaptureAccess(),
+                   "macOS": ProcessInfo.processInfo.operatingSystemVersionString])
+            return
+        }
+        if CommandLine.arguments.contains("--self-test") {
+            do { try selfTest(); if !CommandLine.arguments.contains("--fixture") { reply(["ok":true]) } }
+            catch { reply(["error":error.localizedDescription]); exit(1) }
+            return
+        }
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        if CommandLine.arguments.contains("--assistant") {
+            let assistant = AssistantHost()
+            do { try assistant.start() } catch { exit(1) }
+            withExtendedLifetime(assistant) { app.run() }
+            return
+        }
+        signal(SIGTERM, SIG_IGN)
+        let termination = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        termination.setEventHandler { terminateHelper() }
+        termination.resume()
+        let service = Service()
+        service.receive()
+        withExtendedLifetime(termination) { app.run() }
+    }
+}
