@@ -34,6 +34,8 @@ import AppKit
         return
     }
     let submitted = Controls(goal:"测试",control:true,image:false,local:true,screen:NSScreen.screens.first!,visible:false,submitted:true)
+    guard !submitted.panel.styleMask.contains(.titled),submitted.panel.canBecomeKey,
+          submitted.panel.isMovableByWindowBackground else {throw Failure("unexpected progress panel chrome")}
     guard submitted.approved, submitted.review.state == .off, submitted.primary.title == "暂停",submitted.task.isHidden,
           !submitted.panel.isVisible else {throw Failure("direct run should not require confirmation")}
     submitted.toggle()

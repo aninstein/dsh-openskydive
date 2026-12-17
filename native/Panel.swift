@@ -4,9 +4,18 @@ final class FloatingPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
 
+private final class ControlStack: NSStackView {
+    override var mouseDownCanMoveWindow: Bool { true }
+    override func updateLayer() {
+        super.updateLayer()
+        layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+    }
+    override var wantsUpdateLayer: Bool { true }
+}
+
 @MainActor
 final class Controls: NSObject {
-    let panel = FloatingPanel(contentRect: .zero, styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView],
+    let panel = FloatingPanel(contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless],
                               backing: .buffered, defer: false)
     let headline = NSTextField(labelWithString: "")
     let phase = NSTextField(labelWithString: "")
@@ -34,8 +43,9 @@ final class Controls: NSObject {
         originalGoal = goal
         super.init()
         panel.level = .floating
-        panel.titlebarAppearsTransparent = true
-        panel.titleVisibility = .hidden
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
         panel.isMovableByWindowBackground = true
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -108,7 +118,11 @@ final class Controls: NSObject {
         if submitted {options.isHidden = true}
         extras = options
         primary.isHidden = submitted && shortcut != nil
-        let stack = NSStackView(views: [row, headline, task, status, meter, options, edit])
+        let stack = ControlStack(views: [row, headline, task, status, meter, options, edit])
+        stack.wantsLayer = true
+        stack.layer?.cornerRadius = 16
+        stack.layer?.cornerCurve = .continuous
+        stack.layer?.masksToBounds = true
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10

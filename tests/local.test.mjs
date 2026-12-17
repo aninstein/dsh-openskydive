@@ -64,7 +64,7 @@ test('model plans from changed screens, not the previous target number',async()=
   assert.deepEqual(prompts[1].completed[0].outcome.newLabels,['Apply'])
   assert.equal(run.status,'matched')
   assert.equal(run.completed,2)
-  assert.ok(events.some(e=>e.step===1&&e.note.includes('规划')))
+  assert.ok(events.some(e=>e.step===1&&e.note.includes('规划')&&e.note.includes('上一步 · 点击「Choose」')))
 })
 
 test('an invalid target triggers a new observation and a corrected plan without replaying input',async()=>{

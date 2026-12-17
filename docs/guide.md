@@ -6,25 +6,25 @@
 
 需要 macOS 14 或更新版本、已初始化的 DeepSeek Harness。推荐 Apple Silicon。发行包内含 arm64 和 x86_64 通用程序，已在 Apple Silicon 测试。OpenSkydive 0.3.1 已在独立测试配置中验证 Desktop 0.3.0-rc.3、Web 0.3.0-rc.3 和 Web 0.1.1-rc.2 的内嵌入口和模型列表。只在需要本机规划时下载 Ollama 和模型。
 
-在 Desktop 的第三方插件管理器中选择 `dsh-openskydive-0.4.0.tgz`。也可以在安装包所在目录执行下列命令之一。Desktop 用户先用 ⌘Q 完全退出应用。
+在 Desktop 的第三方插件管理器中选择 `dsh-openskydive-0.4.1.tgz`。也可以在安装包所在目录执行下列命令之一。Desktop 用户先用 ⌘Q 完全退出应用。
 
 ```sh
 # Desktop，使用应用自带的 CLI
-"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add "$PWD/dsh-openskydive-0.4.0.tgz"
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add "$PWD/dsh-openskydive-0.4.1.tgz"
 
 # Web
-dsh plugin --profile web add "$PWD/dsh-openskydive-0.4.0.tgz"
+dsh plugin --profile web add "$PWD/dsh-openskydive-0.4.1.tgz"
 ```
 
 重启对应的 DSH，在新会话里说「用 OpenSkydive 检查权限和本地模型状态」。如果只拿到了 Git 源码，先按下方开发步骤打包。直接从未构建的 Git 目录安装会缺少原生程序。
 
 ## 看屏执行与运行小窗
 
-**v0.4.0** 的纸飞机面板默认选中「允许操作」和「长任务」。输入或说出目标后，模型从当前画面选择一个动作。每次操作后，插件重新读取屏幕，把已执行的动作、应用变化和新增文字交给模型。找不到目标或尝试重复输入时会重新观察，仍无法判断就停止。短任务最多 4 步，长任务最多 24 步。
+**v0.4.1** 的纸飞机面板默认选中「允许操作」和「长任务」。输入或说出目标后，模型从当前画面选择一个动作。每次操作后，插件重新读取屏幕，把已执行的动作、应用变化和新增文字交给模型。找不到目标或尝试重复输入时会重新观察，仍无法判断就停止。短任务最多 4 步，长任务最多 24 步。
 
-<img src="media/running-task.png" width="392" alt="运行小窗的离屏渲染预览，显示当前目标、模型、进度和暂停停止按钮">
+<img src="media/running-task.png" width="392" alt="运行小窗实测截图，显示任务、模型、上一步动作及进度">
 
-运行小窗会随任务出现，显示任务目标、执行阶段和步数。可拖动、暂停纠正或停止。设置按钮可展开速度和「每批确认」。面板里的任务记录会列出已执行的动作类型。模型认为完成时，简短反馈只在小窗显示。要验证结果，可填写操作后才会出现的「预期回执」。退出或锁屏后中断的任务不会自动重放。
+运行小窗会随任务出现，显示任务目标、执行阶段和步数。规划下一步时会保留上一步操作和已识别的目标名称。可拖动、暂停纠正或停止。设置按钮可展开速度和「每批确认」。面板里的任务记录会列出已执行的动作类型。模型认为完成时，简短反馈只在小窗显示。要验证结果，可填写操作后才会出现的「预期回执」。退出或锁屏后中断的任务不会自动重放。
 
 - **普通任务**　例如打开应用或在当前页面查找信息，都由模型根据新画面逐步规划。应用名来自本机安装信息。结果受模型能力、权限、目标窗口和步数限制。
 - **快捷工具**　单独选择「飞书 · 新建空白文档」或「行情 · 创业板指」才调用固定功能。前者使用本机已登录的 `lark-cli` 用户账号，后者打开东方财富并查询腾讯行情。直接输入同样的话仍走视觉规划。
@@ -33,6 +33,10 @@ dsh plugin --profile web add "$PWD/dsh-openskydive-0.4.0.tgz"
 ### 验证模型有没有看图
 
 运行 `npm run test:vision`。练习窗口每轮随机生成一个英文目标和三个乱序按钮。目标只出现在图片里，模型根据截图选择同名单词，真实的 AppKit 按钮处理点击。三轮都正确且出现新回执才通过。这个测试在离屏视图中进行，不操作个人桌面。
+
+**亲自试一次**　在仓库运行 `npm run practice` 打开本机练习窗口。回到 DSH 的纸飞机面板，输入「逐轮看屏幕，点击与 Select 后面英文单词同名的按钮，完成三轮」，预期回执填 `Round complete`。选择「允许操作」，点击「直接执行」，在倒计时内切回练习窗口。这里会移动真实鼠标。练习窗口只负责出题和核对按钮，不产生点击。关闭窗口后再次运行可重新出题。
+
+[查看跨应用实测回放](https://github.com/aninstein/dsh-openskydive/raw/refs/heads/main/docs/media/visual-practice.mp4)　这次通过 DSH Web 面板提交任务，使用本机 Qwen3-VL 4B。模型从另一个测试窗口切到已启动的 LiveWord 测试应用，完成三轮后匹配到回执。视频把练习窗口和进度小窗的定时截图并排展示，已裁去无关区域。
 
 ## 第一次授权
 

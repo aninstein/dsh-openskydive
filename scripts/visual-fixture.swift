@@ -1,7 +1,8 @@
 import AppKit
 
 // Only the picture contains the requested item. The list of buttons is shuffled.
-// All clicks stay inside this synthetic view, never on the user's desktop.
+// The default test uses only an offscreen view. --practice exposes the same
+// buttons in a normal window without generating any input itself.
 final class TestView: NSView {
     override var isFlipped:Bool {true}
     var values = ["PINE","JADE","LAKE","WIND","MOON","STAR","SNOW","ROSE"].shuffled()
@@ -37,6 +38,12 @@ final class TestView: NSView {
     }
     @objc func choose(_ sender:NSButton){
         if values[matches.count]==sender.title {matches.append(sender.title)} else {failed=true}
+        if window != nil {
+            print(sender.title, failed ? "miss" : "hit", matches.count)
+            fflush(stdout)
+            if failed { buttons.forEach { $0.isEnabled=false }; window?.title = "Incorrect choice"; return }
+            DispatchQueue.main.async { self.layoutStep() }
+        }
     }
     func observe()->[String:Any]{
         if visibleRound != matches.count {layoutStep();visibleRound=matches.count}
@@ -54,6 +61,24 @@ let view=TestView(frame:NSRect(x:0,y:0,width:720,height:388))
 view.wantsLayer=true
 view.layer?.backgroundColor=NSColor.white.cgColor
 view.appearance=NSAppearance(named:.aqua)
+if CommandLine.arguments.contains("--practice") {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.regular)
+    app.finishLaunching()
+    let area=NSScreen.screens.first!.visibleFrame
+    let window=NSWindow(contentRect:NSWindow.contentRect(forFrameRect:area,styleMask:[.titled,.closable]),
+                        styleMask:[.titled,.closable],backing:.buffered,defer:false)
+    window.title="OpenSkydive · Practice"
+    window.backgroundColor = .white
+    window.contentView!.addSubview(view)
+    view.setFrameOrigin(NSPoint(x:window.contentView!.bounds.midX-360,y:window.contentView!.bounds.midY-194))
+    view.layoutStep()
+    _ = NotificationCenter.default.addObserver(forName:NSWindow.willCloseNotification,object:window,queue:.main) { _ in exit(0) }
+    window.makeKeyAndOrderFront(nil)
+    app.activate(ignoringOtherApps:true)
+    app.run()
+    exit(0)
+}
 while let line=readLine(){
     let req=try JSONSerialization.jsonObject(with:Data(line.utf8)) as! [String:Any]
     let op=req["op"] as! String

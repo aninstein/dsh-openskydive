@@ -94,7 +94,9 @@ export async function runLocal(api, send, { goal, mode, until, remote, model = s
       if(!state.jpeg && !state.controls?.length && !state.ocr?.length && !Object.keys(state.applications||{}).length)return report('no-screen')
       if(n===rounds && (until||mode==='guide'))break
       const scene=image?state:{...state,jpeg:undefined}
-      await notify((correction?'重新规划':n===rounds?'核对结果':'规划下一步')+' · '+(state.app||'当前窗口'))
+      const phase=(correction?'重新规划':n===rounds?'核对结果':'规划下一步')+' · '+(state.app||'当前窗口')
+      const label=last?.label?.replace(/\s+/g,' ').trim().slice(0,32)
+      await notify(last ? phase+'\n上一步 · '+verbs[last.kind]+(label?'「'+label+'」':'') : phase)
       const step=await predict(api,goal,scene,previous,model,remote?send:undefined,correction)
       signal.throwIfAborted()
       if(step.kind==='blocked')return report('blocked')

@@ -107,11 +107,19 @@ func perform(_ action: Action, _ display: Display, _ bar: Controls, verify: () t
     let delay = bar.delay
     switch action.kind {
     case "open":
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: action.text!)
-        else { throw Failure("找不到指定应用") }
-        let config = NSWorkspace.OpenConfiguration()
-        config.activates = true
-        let app = try await NSWorkspace.shared.openApplication(at:url, configuration:config)
+        let bundle = action.text!
+        let app: NSRunningApplication
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) {
+            let config = NSWorkspace.OpenConfiguration()
+            config.activates = true
+            app = try await NSWorkspace.shared.openApplication(at:url, configuration:config)
+        } else {
+            // Launch Services can lack an entry for an already running, unregistered app.
+            let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundle)
+                .filter { !$0.isTerminated && $0.activationPolicy == .regular }
+            guard running.count == 1, let target = running.first else { throw Failure("找不到指定应用") }
+            app = target
+        }
         if !app.isActive {_ = app.activate(options:[.activateAllWindows])}
         for _ in 0..<40 {
             if NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier {break}
