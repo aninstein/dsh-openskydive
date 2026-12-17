@@ -25,7 +25,7 @@ final class Controls: NSObject {
     var lastActivity = ProcessInfo.processInfo.systemUptime
     var delay: UInt64 { [280, 90, 25][max(0, speed.selectedSegment)] }
 
-    init(goal: String, control: Bool, image: Bool, local: Bool, screen: NSScreen, visible: Bool = true) {
+    init(goal: String, control: Bool, image: Bool, local: Bool, screen: NSScreen, visible: Bool = true, online: String? = nil) {
         originalGoal = goal
         super.init()
         panel.level = .floating
@@ -49,12 +49,12 @@ final class Controls: NSObject {
         status.maximumNumberOfLines = 0
         status.lineBreakMode = .byWordWrapping
         status.font = .systemFont(ofSize: 12)
-        let destination = local ? "主屏截图和文字仅供本机模型使用，DSH 只收到执行状态。" :
-            "将向 DSH 会话及模型提供主屏文字和控件\(image ? "及整屏截图" : "")。"
+        let destination = online ?? (local ? "主屏截图和文字仅供本机模型使用，DSH 只收到执行状态。" :
+            "将向 DSH 会话及模型提供主屏文字和控件\(image ? "及整屏截图" : "")。")
         status.stringValue = "任务  \(goal)\n\(destination)\(control ? "允许操作鼠标和键盘。" : "")请先隐藏敏感信息并切到目标窗口。"
         task.stringValue = goal
         task.placeholderString = "输入任务，或在此使用 macOS 听写"
-        task.isHidden = !local
+        task.isHidden = !local && online == nil
         task.maximumNumberOfLines = 1
         task.lineBreakMode = .byTruncatingTail
         task.target = self
@@ -63,7 +63,7 @@ final class Controls: NSObject {
         edit.target = self
         edit.action = #selector(submit)
         edit.isHidden = true
-        if local {
+        if local || online != nil {
             status.stringValue = destination + (control ? "允许操作鼠标和键盘。" : "") + "请切到目标窗口再开始。"
         }
         let stack = NSStackView(views: [row, task, status, options, edit])

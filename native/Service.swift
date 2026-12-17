@@ -2,6 +2,8 @@ import AppKit
 
 struct Request: Decodable {
     let op: String
+    let remote: OnlineReference?
+    let instructions, prompt, jpeg: String?
     let mode, goal, frame: String?
     let image, ocr, local: Bool?
     let actions: [Action]?
@@ -21,6 +23,7 @@ final class Service {
     deinit { if lease >= 0 { close(lease) } }
     private var control = false
     private var images = false
+    private var online: OnlineProfile?
     private var frame: String?
     private var observedPID: pid_t?
     private var observedWindow: AXUIElement?
@@ -55,7 +58,17 @@ final class Service {
         }
         control = request.mode == "control"
         images = request.image == true
-        let panel = Controls(goal: request.local == true ? goal : String(goal.prefix(90)), control: control, image: images, local: request.local == true, screen: screen)
+        var destination: String?
+        if let ref = request.remote {
+            guard request.local != true, let profile = try OnlineProfile.read(ref.provider),
+                  profile.reference == ref, images == ref.images, let host = try profile.endpoint().host
+            else { throw Failure("在线配置已改变，请重新创建任务。") }
+            online = profile
+            destination = "\(ref.provider.rawValue) · \(ref.model)\n\(host) 将收到任务、屏幕文字、控件、操作记录" +
+                (images ? "及整屏截图。" : "。不发送截图。")
+        }
+        let panel = Controls(goal: request.local == true || online != nil ? goal : String(goal.prefix(90)),
+            control:control, image:images, local:request.local == true, screen:screen, online:destination)
         bar = panel
         while !panel.approved { try await Task.sleep(for: .milliseconds(50)) }
         if !AXIsProcessTrusted() {
@@ -130,6 +143,13 @@ final class Service {
         if request.op == "start" { try await begin(request) }
         guard let panel = bar, panel.approved else { throw Failure("请先开始会话") }
         panel.lastActivity = ProcessInfo.processInfo.systemUptime
+        if request.op == "plan" {
+            guard let online, let system = request.instructions, let prompt = request.prompt,
+                  frame != nil, !panel.paused else { throw Failure("在线任务未就绪") }
+            panel.show("在线规划 · " + online.provider.rawValue)
+            let content = try await online.complete(system:system,prompt:prompt,jpeg:images ? request.jpeg : nil)
+            return ["content":content]
+        }
         var completed = 0
         var interruption: String?
         if request.op == "act" {

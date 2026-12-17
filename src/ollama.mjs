@@ -8,6 +8,8 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 
+import { checkModel, defaultModel, selectedModel } from './models.mjs'
+
 const version = '0.40.23'
 const digest = 'db9a87f4340ab65a2231d728f15a44cb63532c6882994dc3bdb16469e53093ed'
 // Reuse an already installed, matching Spacedive runtime without a second download.
@@ -17,8 +19,11 @@ const cache = existsSync(join(previous, 'ollama-' + version, 'ollama'))
 const directory = join(cache, 'ollama-' + version)
 const binary = join(directory, 'ollama')
 const modelDir = join(cache, 'models')
-export const model = 'qwen3-vl:4b-instruct'
-export const ready = () => existsSync(binary) && existsSync(join(modelDir, 'manifests/registry.ollama.ai/library/qwen3-vl/4b-instruct'))
+export const model = defaultModel // Reproducible Orbit Lab demo.
+export function ready(id = selectedModel()) {
+  const [family, tag] = checkModel(id).split(':')
+  return existsSync(binary) && existsSync(join(modelDir, 'manifests/registry.ollama.ai/library', family, tag))
+}
 
 async function install(signal) {
   if (existsSync(binary)) return
@@ -102,15 +107,16 @@ export async function* lines(response) {
   if (buffer.trim()) yield JSON.parse(buffer)
 }
 
-export async function prepare(signal, progress = () => {}) {
+export async function prepare(signal, progress = () => {}, model = selectedModel()) {
+  checkModel(model)
   await install(signal)
-  if (!ready()) await withModel(signal, async api => {
+  if (!ready(model)) await withModel(signal, async api => {
     const response = await api('pull', { model, stream: true })
     for await (const update of lines(response)) {
       if (update.error) throw new Error(update.error)
       progress(update)
     }
   })
-  if (!ready()) throw new Error('模型未下载完成，请重试')
+  if (!ready(model)) throw new Error('模型未下载完成，请重试')
   return { ready: true, model }
 }

@@ -25,7 +25,7 @@ npm run build
 npm run assistant
 ```
 
-启动后会出现桌面小助手和任务管理页。第一次使用本地模式，在任务页点 **下载模型**，或在终端执行 `npm run setup:local`。首次下载约 3.5 GB，不需要另外安装 Ollama 或提供 API Key。
+启动后直接进入任务管理。第一次使用可在左下角选本机模型并点 **下载模型**，或选 **配置在线 API**。本机默认 4B，含运行程序首次约 3.5 GB。
 
 | 想先试什么 | 怎么做 |
 | --- | --- |
@@ -40,19 +40,43 @@ npm run assistant
 
 ```sh
 # Desktop
-dsh plugin --profile desktop add "$PWD/dsh-openskydive-0.1.0.tgz"
+dsh plugin --profile desktop add "$PWD/dsh-openskydive-0.2.0.tgz"
 
 # Web
-dsh plugin --profile web add "$PWD/dsh-openskydive-0.1.0.tgz"
+dsh plugin --profile web add "$PWD/dsh-openskydive-0.2.0.tgz"
 ```
 
-重启 DSH，打开新对话，说 **「调用 openskydive 的 assistant，打开桌面小助手和任务管理。」** 插件会注册同名工具和技能。已有 Spacedive 用户可以复用同版本的模型缓存。[安装细节、参数和常见问题](docs/guide.md)
+重启 DSH，打开新对话，点输入栏的 **任务** 或输入 `/sky`。插件也会注册工具和技能。已有 Spacedive 用户可以复用同版本的模型缓存。[安装细节、参数和常见问题](docs/guide.md)
+
+## 先试一句话
+
+1. 在 DSH 会话输入栏点 **任务**，或直接输入 `/sky` 并回车。单独运行 `npm run assistant` 也会打开同一个任务页。
+2. 选 **仅指引**，点绿色麦克风，允许麦克风和语音识别，说 **「短任务，标出保存按钮」**。普通话转写会实时显示，停顿约 1.6 秒后提交。再点一次取消。若已有草稿或回执，语音会补进草稿，核对后点 **加入队列**。
+3. 切到目标窗口，核对控制条上的数据去向，点 **开始**。需要点击、输入时，先在任务页手动选 **允许操作**。按两下 Esc 可以停止。
+
+也可以说「打开任务管理」「暂停队列」「继续队列」「停止当前任务」。暂停队列只阻止下一项启动。要进入或退出语音输入，需要点麦克风。单条上限 30 秒，音频不落盘。若普通话识别不可用，请检查 macOS 听写语言和隐私权限。
+
+## 选择模型
+
+- **本机**　左下角可切换 Qwen3-VL 2B、4B、8B。✓ 表示已下载。权重分别约 1.9、3.3、6.2 GB，首次另需 Ollama 运行程序。选择会保留到下次启动。命令行可用 `npm run setup:local -- qwen3-vl:2b-instruct` 和 `npm run local -- --model qwen3-vl:2b-instruct 标出保存按钮`。
+- **在线**　点 **配置在线 API**，选服务商，确认模型 ID，填入 API Key。可点 **测试连接** 发送一条测试文本，可能计费。点 **保存并使用** 后，新任务才走在线接口。无需下载本地模型。点 **切回本机模型** 即可退出在线模式。
+- **数据范围**　在线模式默认仅发送任务、可见文字、控件、应用信息和操作记录。支持图片的模型可单独开启整屏截图。隐藏敏感信息后再点开始。密钥保存在本机登录钥匙串，任务记录只含配置标识、模型和截图选项。重启助手默认回到本机。切换服务不会改派已入队任务，原配置变化时请新建任务。
+
+| 服务商 | 预设 Base URL | 模型 ID 示例 |
+| --- | --- | --- |
+| [DeepSeek](https://api-docs.deepseek.com/) | `https://api.deepseek.com` | `deepseek-flash` |
+| [智谱 GLM](https://docs.bigmodel.cn/cn/guide/start/quick-start) | `https://open.bigmodel.cn/api/paas/v4` | `glm-5.4` |
+| [Google Gemini](https://ai.google.dev/gemini-api/docs/openai) | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-4-hydrogen` |
+| [xAI Grok](https://docs.x.ai/developers/quickstart) | `https://api.x.ai/v1` | `grok-4.7` |
+| [OpenAI](https://developers.openai.com/api/docs/models/gpt-4.1-mini) | `https://api.openai.com/v1` | `gpt-4.1-mini` |
+
+按账号实际可用模型填写。**自定义兼容接口** 支持 HTTPS、Bearer 密钥和 OpenAI Chat Completions 消息格式，自动补全 `/chat/completions`。只填你信任的地址，修改地址需要重新输入密钥。测试连接只验证文字回复，视觉与桌面动作需要单独测试。在线模式仅由原生任务页选择，DSH 的 `local` 始终在本机运行。
 
 ## 任务管理
 
-<img src="docs/media/assistant.png" width="330" alt="OpenSkydive 桌面小助手，显示执行进度、停止、任务列表及新任务按钮">
+<img src="docs/media/assistant.png" width="330" alt="OpenSkydive 桌面小助手，显示执行进度、停止、麦克风、任务列表和关闭按钮">
 
-浮窗可以拖动。点 **＋** 创建任务，点列表图标回到管理页，点红色停止按钮中止当前任务。关闭管理窗口会保留小助手。任务页可以按类型筛选、搜索、取消、重试和移除记录。
+浮窗默认关闭。点 **显示浮窗**，拖动左侧图标或标题调整位置，点 **×** 隐藏。空闲且鼠标离开 8 秒后自动隐藏。点菜单栏的双箭头可重新打开。关闭浮窗不影响运行中的任务。点列表图标回到管理页，点红色停止按钮中止当前任务。任务页可以按类型筛选、搜索、取消、重试和移除记录。
 
 | 任务类型 | 单次上限 | 适用场景 |
 | --- | --- | --- |
@@ -76,7 +100,7 @@ dsh plugin --profile web add "$PWD/dsh-openskydive-0.1.0.tgz"
 - **先隐藏敏感信息。** 常规桌面模式按需读取整个主屏。屏幕录制权限用于观察，辅助功能权限用于控件和键鼠。首次授权后可能要重启宿主。双按 Esc 或点击停止可以中断，已经执行的操作不会撤销。
 - **本机模式**将截图和控件交给本机推理进程。任务页在本地保存任务文字、回执条件和执行进度。想让任务正文也留在 Mac 上，请直接在助手里输入。已经发到 DSH 的消息仍由 DSH 处理。
 - **DSH 模式**会将可见文字交给当前模型，显式开启图像后还会传递截图。浏览器语音识别可能使用在线服务。付款、发送、删除、授权及密码输入请手动接管。
-- 当前支持主屏、文字和听写输入。连续语音边说边做、多屏控制和与系统鼠标分离的桌面操作仍未提供。
+- 原生麦克风使用 [Freefall 的本机语音模块](native/Freefall/OnDeviceSpeech.swift) 和 Apple Speech。仅导入了这个模块。当前支持主屏、文字和单句语音指令。连续语音边说边做、多屏控制和与系统鼠标分离的桌面操作仍未提供。
 
 ## 开发与复现
 

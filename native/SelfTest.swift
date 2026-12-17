@@ -3,6 +3,7 @@ import AppKit
 // No desktop access or generated input. Exercise the same OCR and action checks as a session.
 @MainActor func selfTest() throws {
     _ = NSApplication.shared
+    try testOnlineAndVoice()
     let screen = Display(CGMainDisplayID())
     let p = try screen.global(screen.width/2, screen.height/2)
     guard screen.pixel(p) == [screen.width/2, screen.height/2] else { throw Failure("coordinate conversion failed") }
@@ -39,4 +40,39 @@ import AppKit
     guard !bar.paused, bar.feedback == "new goal" else { throw Failure("panel correction failed") }
     let lines = try screen.recognize(bitmap.cgImage!)
     guard lines.contains(where: { ($0["text"] as? String)?.contains("2026") == true }) else { throw Failure("OCR failed") }
+}
+
+// Synthetic commands and HTTPS payloads only. No microphone, Keychain or network access.
+private func testOnlineAndVoice() throws {
+    guard VoiceIntent("  短任务，标出保存按钮。") == .task("标出保存按钮","short"),
+          VoiceIntent("长任务，打开计算器") == .task("打开计算器","long"),
+          VoiceIntent("暂停队列。") == .pause, VoiceIntent("继续队列") == .resume,
+          VoiceIntent("停止当前任务") == .stop, VoiceIntent("打开任务管理") == .board,
+          VoiceIntent("取消") == .discard, VoiceIntent("请不要暂停队列") == .task("请不要暂停队列",nil),
+          AppleOnDeviceSpeech.request().requiresOnDeviceRecognition else { throw Failure("voice command test") }
+    for provider in Provider.allCases {
+        var profile = OnlineProfile(provider)
+        if provider == .custom {
+            profile.base = "https://example.org/v1/chat/completions"
+            profile.model = "sample"
+        }
+        profile.key = "fixture-key"
+        let before = profile.reference
+        let req = try profile.request(system:"plan",prompt:"target",jpeg:"private-frame")
+        guard req.url?.path.hasSuffix("/chat/completions") == true, req.url?.scheme == "https",
+              req.value(forHTTPHeaderField:"Authorization") == "Bearer fixture-key",
+              !String(decoding:req.httpBody!,as:UTF8.self).contains("private-frame"),
+              !String(describing:before.fields).contains(profile.key)
+        else { throw Failure("privacy or request format") }
+        profile.images = true
+        let visual = try profile.request(system:"plan",prompt:"target",jpeg:"private-frame")
+        guard String(decoding:visual.httpBody!,as:UTF8.self).contains("private-frame"),
+              before != profile.reference else { throw Failure("visual opt-in") }
+        profile.base = "http://example.org"
+        guard (try? profile.endpoint()) == nil else { throw Failure("HTTP URL allowed") }
+    }
+    let data = Data(#"{"choices":[{"message":{"content":"ok"}}]}"#.utf8)
+    guard try OnlineProfile.response(data,status:200) == "ok",
+          (try? OnlineProfile.response(data,status:401)) == nil,
+          (try? OnlineProfile.response(Data(),status:200)) == nil else { throw Failure("response validation") }
 }

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 
-export const executable = fileURLToPath(new URL('../bin/OpenSkydive', import.meta.url))
+export const executable = fileURLToPath(new URL('../bin/OpenSkydive.app/Contents/MacOS/OpenSkydive', import.meta.url))
 
 export async function doctor(signal) {
   const { stdout } = await promisify(execFile)(executable, ['--doctor'], { signal, timeout: 8000 })

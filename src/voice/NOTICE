@@ -12,3 +12,4 @@ Spacedive changes the module, style and slot identifiers and labels, hides
 the control on unsupported hosts, and omits the external source map.
 OpenSkydive carries that adaptation forward, with its own module ID,
 component identifiers and localized names, to coexist with Spacedive.
+OpenSkydive 0.2 adds an independent task launcher to the conversation slot.

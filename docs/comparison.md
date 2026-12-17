@@ -19,15 +19,17 @@
 
 ## 重复片段检查
 
-本次扫描包含项目内 30 个源码文件，覆盖原生代码、插件、测试、示例、脚本以及内嵌的语音客户端。遍历参考仓库支持的源码扩展名，跳过依赖、构建目录和符号链接。脚本不下载代码。
+本次扫描包含项目内 36 个源码文件，覆盖原生代码、插件、测试、示例、脚本以及内嵌的语音客户端。遍历参考仓库支持的源码扩展名，跳过依赖、构建目录和符号链接。脚本不下载代码。
 
 | 参考仓库 | 扫描源码文件 | 相同的连续 6 行片段 | 相同的连续 50 个词法单元片段 |
 | --- | ---: | ---: | ---: |
 | howtomakeaname/dsh-skydive | 80 | 0 | 0 |
-| walidboulanouar/freefall | 640 | 0 | 0 |
+| walidboulanouar/freefall | 640 | 95 | 683 |
 | nafisfaysal/OpenSkydive | 71 | 0 | 0 |
 
-初次扫描时，Freefall 有 57 个重叠的 50 单元片段，nafisfaysal/OpenSkydive 有 210 个。逐项定位后，全部来自同一类 macOS 美式键位数值映射，涉及 `Keys.swift`、`keys.py` 和 `Safety.swift`。现有 [Input.swift](../native/Input.swift) 直接使用系统 SDK 的 `kVK_ANSI_*`、`kVK_Return` 等命名常量，便于核对物理键和特殊键。上表为改动后的复测结果。
+0.2.0 的 Freefall 匹配全部位于明确引入的 [OnDeviceSpeech.swift](../native/Freefall/OnDeviceSpeech.swift)，该文件与上游逐字节相同，附 [MIT 许可](../native/Freefall/LICENSE)。语音输入层使用该模块的本机能力检查、授权和请求工厂，在此基础上实现逐句收音和任务指令。其余文件未检出上述长度的相同片段。
+
+0.1.0 初次扫描时，Freefall 有 57 个重叠的 50 单元片段，nafisfaysal/OpenSkydive 有 210 个。逐项定位后，全部来自同一类 macOS 美式键位数值映射，涉及 `Keys.swift`、`keys.py` 和 `Safety.swift`。现有 [Input.swift](../native/Input.swift) 直接使用系统 SDK 的 `kVK_ANSI_*`、`kVK_Return` 等命名常量，便于核对物理键和特殊键。上表为新增语音模块后的复测结果。
 
 扫描按文件切分，移除空行、部分整行注释，压缩行内空白，使用正则近似拆分词法单元，再对两种长度的滑动窗口做集合交集。这里的数字是唯一匹配片段数量。它们无法证明实现完全独立，也不衡量语义、架构或 UI 的相似性。项目明确使用的第三方代码见 [来源声明](../NOTICE.md)，包括 MIT 许可的语音组件。
 

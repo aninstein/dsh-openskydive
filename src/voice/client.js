@@ -907,7 +907,29 @@ function SpeechInputButton({
   );
 }
 var inject = ["slots", "locale", "conversation"];
+// Open the local board via the same DSH command as /sky. Leave drafts intact.
+function TaskButton({openBoard}) {
+  const [state, setState] = import_react.default.useState("任务");
+  return import_react.default.createElement("button", {
+    type: "button", title: "OpenSkydive · 任务管理与语音控制 (/sky)",
+    "aria-label": "打开 OpenSkydive 任务管理", disabled:state === "打开中…",
+    style: {color:"inherit",background:"transparent",border:"1px solid currentColor",borderRadius:14,padding:"3px 10px",cursor:"pointer",whiteSpace:"nowrap"},
+    onClick: async () => {
+      setState("打开中…");
+      try {
+        const response = await openBoard();
+        setState(response.ok && response.value?.result?.kind === "success" ? "任务" : "请用 /sky");
+      } catch { setState("请用 /sky"); }
+    }
+  }, state);
+}
 function apply(ctx) {
+  ctx.inject?.(["remote","remote.commands"], scope => scope.slots.inject("conversation.input.right", () =>
+    scope.slots.register({
+      name:"conversation.input.right", id:"openskydive-tasks", order:8,
+      inject: sessionId => ({ openBoard: () => scope.remote.commands.execute(sessionId, "/sky", []) })
+    }, TaskButton)));
+
   if (!speechConstructor() || !ctx.conversation?.blocks?.storeFor) return;
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), "dsh-openskydive: dictionaries");
   ctx.effect(installStyles, "dsh-openskydive: styles");

@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 
+import { checkModel, defaultModel } from './models.mjs'
+
 export const budgets = {
   short: { steps: 4, minutes: 3 },
   long: { steps: 24, minutes: 15 }
@@ -15,6 +17,7 @@ export class TaskQueue {
     this.jobs = file && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []
     // A crashed click or a pending approval must never be replayed on launch.
     for (const job of this.jobs) {
+      job.model ??= defaultModel
       if (['running','queued'].includes(job.state)) {
         job.state = 'interrupted'
         job.result = 'restarted'
@@ -35,12 +38,18 @@ export class TaskQueue {
     this.update({ jobs: this.jobs, held: this.held })
   }
 
-  add({ goal, kind = 'short', mode = 'guide', until = '' }) {
+  add({ goal, kind = 'short', mode = 'guide', remote, model = defaultModel, until = '' }) {
     if (typeof goal !== 'string' || !goal.trim() || goal.length > 1500 ||
         !Object.hasOwn(budgets, kind) || !['guide','control'].includes(mode) ||
         typeof until !== 'string' || until.length > 160) throw Error('请核对任务内容、类型和回执')
-    const job = { id:randomUUID(), goal:goal.trim(), kind, mode, until:until.trim(),
+    if (remote && (typeof remote.provider !== 'string' || typeof remote.model !== 'string' ||
+        typeof remote.images !== 'boolean' || !/^[a-f0-9]{64}$/.test(remote.fingerprint))) throw Error('在线配置无效')
+    const job = { id:randomUUID(), goal:goal.trim(), model:checkModel(model), kind, mode, until:until.trim(),
       created:Date.now(), state:'queued', completed:0, limit:budgets[kind].steps, result:'' }
+    if (remote) {
+      const {provider, model, images, fingerprint} = remote
+      job.remote = {provider, model, images, fingerprint}
+    }
     this.jobs.push(job)
     this.save()
     this.schedule()

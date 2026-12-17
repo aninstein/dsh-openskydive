@@ -6,7 +6,7 @@ import { runLocal } from '../../src/local.mjs'
 
 export const goal = '依次点击「9 瓣」「青瓷」「光带」，更新图案。'
 export function buildLab() {
-  if (!ready()) throw Error('请先运行 npm run setup:local')
+  if (!ready(model)) throw Error('请先运行 npm run setup:local')
   execFileSync('xcrun', ['swiftc','-swift-version','5','-target',process.arch + '-apple-macosx15.0',
     ...['Recorder','Canvas','Lab'].map(name => 'examples/OrbitLab/' + name + '.swift'), '-o', 'bin/OrbitLab'],
     {stdio:'inherit'})
@@ -23,7 +23,7 @@ export async function runLab(api, file, signal, progress = () => {}) {
     return state
   }
   try {
-    const result = await runLocal(api, send, {goal, mode:'control', rounds:5, until:'orbit-ready'}, signal, progress)
+    const result = await runLocal(api, send, {goal, model, mode:'control', rounds:5, until:'orbit-ready'}, signal, progress)
     const check = await send({op:'finish',ok:result.status === 'matched'})
     if (!check.ok) throw Error('Demo did not complete: ' + result.status)
     return result

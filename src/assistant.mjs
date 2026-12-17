@@ -5,10 +5,11 @@ import { join } from 'node:path'
 import { Bridge, executable } from './bridge.mjs'
 import { runLocal } from './local.mjs'
 import { withModel, ready, prepare } from './ollama.mjs'
+import { catalog, defaultModel, selectModel, selectedModel } from './models.mjs'
 import { TaskQueue } from './tasks.mjs'
 
 export async function runDesktop(job, signal, progress, blocked = () => false) {
-  if (!ready()) throw Error('请先准备本地模型')
+  if (!job.remote && !ready(job.model)) throw Error('请先准备本地模型')
   const bridge = new Bridge()
   const stopped = new AbortController()
   bridge.closed.then(() => stopped.abort())
@@ -18,6 +19,7 @@ export async function runDesktop(job, signal, progress, blocked = () => false) {
     return bridge.send(request, combined)
   }
   try {
+    if (job.remote) return await runLocal(null, send, { ...job, rounds: job.limit }, combined, progress)
     return await withModel(combined, api => runLocal(api, send, { ...job, rounds: job.limit }, combined, progress))
   } finally { await bridge.stop() }
 }
@@ -28,10 +30,11 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
   const lifetime = new AbortController()
   let queue
   let preparing = false
+  let model = demo ? defaultModel : selectedModel()
   const write = message => {
     if (!lifetime.signal.aborted && ui.stdin.writable) ui.stdin.write(JSON.stringify(message) + '\n')
   }
-  const update = (state, error = '') => write({ ...state, error, ready: ready(), preparing, blocked: blocked() })
+  const update = (state, error = '') => write({ ...state, error, ready: ready(model), model, models:catalog.map(entry => ({ ...entry, ready:ready(entry.id) })), preparing, blocked: blocked() })
   const refresh = error => update({ jobs: queue.jobs, held: queue.held }, error)
   const closed = new Promise(resolve => ui.once('close', async () => {
     lifetime.abort()
@@ -55,13 +58,19 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
         })
         started.resolve('opened')
         if (demo) await demo.start(queue, write)
-      } else if (command.op === 'prepare' && !preparing && !ready()) {
+      } else if (command.op === 'select' && !preparing && !demo) {
+        model = selectModel(command.id)
+        refresh()
+      } else if (command.op === 'prepare' && !preparing && !ready(model) && !demo) {
         preparing = true
         refresh()
-        try { await prepare(lifetime.signal) }
+        try { await prepare(lifetime.signal, undefined, model) }
         finally { preparing = false; refresh() }
       } else if (queue && !demo) {
-        if (command.op === 'add' && !ready()) return refresh('请先下载本地模型')
+        if (command.op === 'add') {
+          if (!command.remote && !ready(model)) return refresh('请先下载本地模型')
+          command.model = model
+        }
         if (command.mode === 'control' && blocked()) return refresh('DSH 已禁止系统输入')
         queue.command(command)
       }

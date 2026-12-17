@@ -20,7 +20,11 @@ npm run setup:local
 npm run assistant
 ```
 
-The first model download is about 3.5 GB. Run `npm run demo` to reproduce the example. Run `npm pack` to build the plugin archive, install it in the DSH plugin manager, then restart DSH and ask it to call `openskydive` with `op=assistant`. The current desktop UI is in Chinese.
+The first model download is about 3.5 GB. Run `npm run demo` to reproduce the example. Run `npm pack` to build the plugin archive, install it in the DSH plugin manager, then restart DSH and type `/sky` or click 任务 in the composer. The current desktop UI is in Chinese.
+
+Tap the green microphone for a single Mandarin command such as “短任务，标出保存按钮”. On-device recognition uses [Freefall](../native/Freefall/OnDeviceSpeech.swift). To show the optional movable companion, click 显示浮窗. It hides after eight idle seconds away from the pointer. The menu bar can restore it.
+
+Switch between Qwen3-VL 2B, 4B and 8B or choose 配置在线 API for DeepSeek, GLM, Gemini, Grok, OpenAI or a compatible HTTPS endpoint. Each profile is saved to the macOS Keychain. Online tasks send instructions, controls, OCR and action context to the selected service. Full-screen image upload is opt-in. Check the destination before clicking Start. The assistant starts in local mode.
 
 Quick tasks have a four-step, three-minute limit. Long tasks get 24 steps and 15 minutes. The queue runs one task at a time. The next waiting long task gets priority after three short tasks. A missing confirmation or an interruption holds the queue for review.
 
