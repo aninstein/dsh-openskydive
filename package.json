@@ -1,6 +1,6 @@
 {
   "name": "dsh-openskydive",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "OpenSkydive · Realtime desktop automation for DeepSeek Harness on macOS, with local vision and live coding examples.",
   "type": "module",
   "license": "GPL-3.0-only",

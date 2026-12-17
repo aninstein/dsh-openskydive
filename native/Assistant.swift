@@ -43,8 +43,8 @@ private struct Snapshot: Decodable {
 
 private struct Logo: View {
     var body: some View {
-        Image(systemName:"airplane").font(.system(size:23, weight:.semibold))
-            .rotationEffect(.degrees(-35)).foregroundStyle(lime)
+        Image(systemName:"paperplane").font(.system(size:23, weight:.semibold))
+            .foregroundStyle(lime)
     }
 }
 
@@ -370,7 +370,7 @@ final class AssistantHost: NSObject, NSWindowDelegate {
     private func addMenu() {
         let status = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
         item = status
-        status.button?.image = NSImage(systemSymbolName:"airplane", accessibilityDescription:"OpenSkydive")
+        status.button?.image = NSImage(systemSymbolName:"paperplane", accessibilityDescription:"OpenSkydive")
         status.button?.toolTip = "OpenSkydive"
         let menu = NSMenu()
         for (title, action) in [("任务管理",#selector(show)),("显示浮窗",#selector(showMini)),("关闭浮窗",#selector(closeMini)),("退出 OpenSkydive",#selector(quit))] {

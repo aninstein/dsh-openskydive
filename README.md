@@ -16,9 +16,9 @@
 
 ## 在 DSH 里使用
 
-点输入框右侧的小飞机，或键入 `/sky`。Desktop 和本机 Web 使用同一个 React 面板。小飞机会显示任务状态，点「语音」即可下达普通话指令。DSH 自带的麦克风仍负责聊天听写。
+点输入框右侧的纸飞机，或键入 `/sky`。Desktop 和本机 Web 使用同一个 React 面板。纸飞机会显示任务状态，点「语音」即可下达普通话指令。DSH 自带的麦克风仍负责聊天听写。
 
-![DSH 桌面版输入框中，小飞机位于模型选择器左侧](docs/media/dsh-entry.png)
+![DSH 桌面版输入框中，纸飞机位于模型选择器左侧](docs/media/dsh-entry.png)
 
 ## 快速开始
 
@@ -47,17 +47,17 @@ npm run assistant
 
 ```sh
 # Desktop
-dsh plugin --profile desktop add "$PWD/dsh-openskydive-0.3.0.tgz"
+dsh plugin --profile desktop add "$PWD/dsh-openskydive-0.3.1.tgz"
 
 # Web
-dsh plugin --profile web add "$PWD/dsh-openskydive-0.3.0.tgz"
+dsh plugin --profile web add "$PWD/dsh-openskydive-0.3.1.tgz"
 ```
 
-重启 DSH，打开新对话，点输入栏的 **小飞机** 或输入 `/sky`。插件也会注册工具和技能。已有 Spacedive 用户可以复用同版本的模型缓存。[安装细节、参数和常见问题](docs/guide.md)
+重启 DSH，打开新对话，点输入栏的 **纸飞机** 或输入 `/sky`。插件也会注册工具和技能。已有 Spacedive 用户可以复用同版本的模型缓存。[安装细节、参数和常见问题](docs/guide.md)
 
 ## 先试一句话
 
-1. 在 DSH 会话输入栏点 **小飞机**，或直接输入 `/sky` 并回车。面板直接显示在当前 DSH 窗口中。按 Esc 或点 × 关闭，聊天草稿保留。
+1. 在 DSH 会话输入栏点 **纸飞机**，或直接输入 `/sky` 并回车。面板直接显示在当前 DSH 窗口中。按 Esc 或点 × 关闭，聊天草稿保留。
 2. 选 **仅指引**，点 **语音**，允许麦克风和语音识别，说 **「短任务，标出保存按钮」**。普通话转写会实时显示，停顿约 1.6 秒后提交。再点一次取消。若已有草稿或回执，语音会补进草稿，核对后点 **加入队列**。
 3. 切到目标窗口，核对控制条上的数据去向，点 **开始**。需要点击、输入时，先在任务页手动选 **允许操作**。按两下 Esc 可以停止。
 
@@ -85,7 +85,7 @@ dsh plugin --profile web add "$PWD/dsh-openskydive-0.3.0.tgz"
 
 任务面板可搜索、筛选、取消、重试和移除任务。关闭面板后队列继续运行。执行桌面操作时，Mac 控制条保留开始确认、暂停和停止按钮。Desktop、Web 和独立版分别保存队列。
 
-小飞机使用 [dsh-pet 的状态机](src/pet/PetStateMachine.ts)，跟踪执行、等待、完成和异常。为了减少桌面遮挡，DSH 插件只使用内嵌入口。独立版的浮窗需要手动开启。
+纸飞机使用 [dsh-pet 的状态机](src/pet/PetStateMachine.ts)，跟踪执行、等待、完成和异常。为了减少桌面遮挡，DSH 插件只使用内嵌入口。独立版的浮窗需要手动开启。
 
 | 任务类型 | 单次上限 | 适用场景 |
 | --- | --- | --- |
