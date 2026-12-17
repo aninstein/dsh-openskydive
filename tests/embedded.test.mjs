@@ -76,3 +76,29 @@ test('partial speech belongs only to its initiating panel and cancellation relea
   assert.equal((await board.handle({op:'state',client})).partial,'')
   await board.close()
 })
+
+test('permission actions pass only a single known destination to the Mac helper',async()=>{
+  const calls=[]
+  let stops=0
+  const board=new EmbeddedBoard({file:null,blocked:()=>true,connect:()=>({
+    send(message){calls.push(message);return {accessibility:'missing'}},
+    stop(){stops++}
+  })})
+  const send=(op,permission)=>board.handle({op,permission,client,profile:{provider:'ignore'},url:'discard'})
+  await send('state')
+  await assert.rejects(board.handle({op:'accessStatus'}),/面板/)
+  await assert.rejects(send('accessPrompt','systemInput'),/未知权限/)
+  await assert.rejects(send('accessSettings','file:///etc'),/未知权限/)
+  assert.equal(calls.length,0)
+  assert.equal((await send('accessStatus','microphone')).accessibility,'missing')
+  assert.deepEqual(calls,[{op:'accessStatus'}])
+  for(const permission of ['accessibility','screen','microphone','speech']){
+    for(const op of ['accessSettings','accessPrompt']){
+      await send(op,permission)
+      assert.deepEqual(calls.at(-1),{op,permission})
+    }
+  }
+  assert.equal(stops,calls.length)
+  assert.equal((await send('state')).blocked,true)
+  await board.close()
+})

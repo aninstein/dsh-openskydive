@@ -2,6 +2,7 @@ import AppKit
 
 struct Request: Decodable {
     let op: String
+    let permission: String?
     let profile: ProfileInput?
     let remote: OnlineReference?
     let instructions, prompt, jpeg: String?
@@ -72,12 +73,11 @@ final class Service {
             control:control, image:images, local:request.local == true, screen:screen, online:destination)
         bar = panel
         while !panel.approved { try await Task.sleep(for: .milliseconds(50)) }
-        if !AXIsProcessTrusted() {
-            let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-            _ = AXIsProcessTrustedWithOptions(options)
+        if control {
+            await PrivacyAccess.accessibility.prompt()
+            if !AXIsProcessTrusted() { throw Failure("打开纸飞机 → 权限检查，允许辅助功能后重试。") }
         }
-        if !CGPreflightScreenCaptureAccess() { _ = CGRequestScreenCaptureAccess() }
-        if control && !AXIsProcessTrusted() { throw Failure("请在系统设置 → 隐私与安全性 → 辅助功能中授权，然后重新开始") }
+        if images || request.ocr != false || !AXIsProcessTrusted() { await PrivacyAccess.screen.prompt() }
         if !AXIsProcessTrusted() && !CGPreflightScreenCaptureAccess() {
             throw Failure("请在隐私与安全性中授权屏幕录制或辅助功能，再重新开始")
         }
@@ -141,6 +141,9 @@ final class Service {
     }
 
     func handle(_ request: Request) async throws -> JSON {
+        if ["accessStatus","accessPrompt","accessSettings"].contains(request.op) {
+            return try await PrivacyAccess.handle(request)
+        }
         if request.op == "listen" { return await listenOnce() }
         if let profile = request.profile { return try await profile.handle(request.op) }
         if request.op == "start" { try await begin(request) }

@@ -47,10 +47,10 @@ npm run assistant
 
 ```sh
 # Desktop
-dsh plugin --profile desktop add "$PWD/dsh-openskydive-0.3.1.tgz"
+dsh plugin --profile desktop add "$PWD/dsh-openskydive-0.3.2.tgz"
 
 # Web
-dsh plugin --profile web add "$PWD/dsh-openskydive-0.3.1.tgz"
+dsh plugin --profile web add "$PWD/dsh-openskydive-0.3.2.tgz"
 ```
 
 重启 DSH，打开新对话，点输入栏的 **纸飞机** 或输入 `/sky`。插件也会注册工具和技能。已有 Spacedive 用户可以复用同版本的模型缓存。[安装细节、参数和常见问题](docs/guide.md)
@@ -62,6 +62,14 @@ dsh plugin --profile web add "$PWD/dsh-openskydive-0.3.1.tgz"
 3. 切到目标窗口，核对控制条上的数据去向，点 **开始**。需要点击、输入时，先在任务页手动选 **允许操作**。按两下 Esc 可以停止。
 
 也可以说「打开任务管理」「暂停队列」「继续队列」「停止当前任务」。暂停队列只阻止下一项启动。要进入或退出语音输入，点面板里的声波按钮。单条上限 30 秒，音频不落盘。若普通话识别不可用，请检查 macOS 听写语言和隐私权限。
+
+## 第一次授权
+
+点纸飞机 → **权限检查**。缺少 Mac 权限时点 **请求授权**，没弹窗就点 **打开设置**。回到面板后点 **重新检查**。只用文字可以跳过麦克风和语音识别。
+
+如果「允许操作」被 DSH 拦截，点 **打开 DSH 设置**，在「自动电脑操作」页面往下滚到 **偏好设置**，开启 **允许请求使用系统鼠标和键盘**。回到原会话点纸飞机，确认「辅助功能」已允许。只想标出位置可选「仅指引」。[查看分步说明](docs/guide.md#第一次授权)
+
+![实录演示，定位偏好设置中的键鼠开关](docs/media/permissions.gif)
 
 ## 选择模型
 

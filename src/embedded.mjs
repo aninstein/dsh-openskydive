@@ -52,6 +52,12 @@ export class EmbeddedBoard {
       return this.native({op,profile:input.profile},AbortSignal.timeout(95000))
     }
     if (typeof client !== 'string' || !client || client.length > 80) throw Error('无效面板')
+    if (op === 'accessStatus') return this.native({op},AbortSignal.timeout(8000))
+    if (op === 'accessPrompt' || op === 'accessSettings') {
+      const {permission} = input
+      if (!['accessibility','screen','microphone','speech'].includes(permission)) throw Error('未知权限')
+      return this.native({op,permission},AbortSignal.timeout(90000))
+    }
     if (op === 'listen') {
       if (this.mic) throw Error('麦克风正在使用')
       const mic = this.mic = {client,control:new AbortController(),partial:'等待麦克风授权…'}

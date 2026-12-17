@@ -3,12 +3,20 @@ import {PetStateMachine} from '../src/pet/PetStateMachine'
 import {request} from './api'
 import {Icon} from './icons'
 import {Settings} from './Settings'
+import {Permissions,usePermissions} from './Permissions'
 import css from './panel.css'
 
 const names={running:'执行中',queued:'等待中',done:'已完成',review:'待核对',cancelled:'已取消',interrupted:'已中断'}
 const states={WORKING:'执行中',WAITING_FOR_USER:'队列暂停',SUCCESS:'已完成',ERROR:'请核对',THINKING:'等待中'}
 const active=j=>j.state==='running'||j.state==='queued'
 const launches=new EventTarget()
+// The plugin manager unmounts the conversation. Keep one draft in memory only.
+let returning,expiry
+function remember(draft){
+  clearTimeout(expiry)
+  returning=draft
+  if(draft)expiry=setTimeout(()=>{returning=undefined},300000)
+}
 const controls={hold:'暂停队列',cancel:'停止当前任务'}
 const empty={jobs:[],models:[],held:false}
 const examples=['标出保存按钮','找到搜索框','指出当前选中的标签页']
@@ -64,8 +72,11 @@ function Jobs({data,run,busy}) {
   </section>
 }
 
-function Launcher({sessionId}) {
+function Launcher({sessionId,navigate}) {
   const [visible,show]=useState(false)
+  const [permissions,inspect]=useState(false),[voiceError,voiceWarn]=useState('')
+  const accessInfo=usePermissions(visible)
+  const os=accessInfo.status
   const [data,refresh]=useState(empty)
   const [goal,setGoal]=useState(''), [until,receipt]=useState('')
   const [kind,length]=useState('short'), [mode,access]=useState('guide')
@@ -77,8 +88,17 @@ function Launcher({sessionId}) {
   const ready=!!(remote||model?.ready)
   const pet=useCompanion(data)
   const blocked=data.blocked && mode==='control'
+  const needsAccess=os && os.accessibility!=='allowed' && (mode==='control'||os.screen!=='allowed')
+  const detail=settings||permissions
   const working=data.jobs.some(active)
-  const open=()=>{show(true);warn('')}
+  function open(){
+    if(returning && returning.sessionId===sessionId){
+      setGoal(returning.goal);receipt(returning.until);access(returning.mode)
+      length(returning.kind);online(returning.remote)
+      remember()
+    }
+    show(true);warn('')
+  }
   function stopVoice(){
     voice.current++
     record(false)
@@ -86,8 +106,17 @@ function Launcher({sessionId}) {
   }
   function close(){
     if(listening)stopVoice()
-    configure(false)
+    back()
     show(false)
+  }
+  function back(){
+    configure(false);inspect(false);voiceWarn('')
+  }
+  function openDSH(){
+    remember({sessionId,goal,until,mode,kind,remote})
+    try { if(navigate()){close();return} } catch {}
+    remember()
+    inspect(true)
   }
   useEffect(()=>{
     const launch=e=>{if(!e.detail || e.detail===sessionId)open()}
@@ -95,9 +124,15 @@ function Launcher({sessionId}) {
     return ()=>launches.removeEventListener('open',launch)
   },[sessionId])
   useEffect(()=>{
-    if(visible){dialog.current.showModal();editor.current?.focus()}
+    if(visible)dialog.current.showModal()
     else dialog.current?.close()
   },[visible])
+  useEffect(()=>{
+    if(!visible)return
+    dialog.current.scrollTop=0
+    if(detail)dialog.current.querySelector('header button')?.focus()
+    else editor.current?.focus()
+  },[visible,detail])
   useEffect(()=>{
     if(!listening)return
     const cancel=()=>{if(document.hidden)stopVoice()}
@@ -147,7 +182,12 @@ function Launcher({sessionId}) {
     try{
       const heard=await request('listen')
       if(id!==voice.current)return
-      if(heard.problem){warn(heard.problem);return}
+      if(heard.problem){
+        if(heard.problem.includes('隐私与安全性')){
+          voiceWarn(heard.problem);inspect(true);accessInfo.check()
+        }else warn(heard.problem)
+        return
+      }
       if(heard.action==='pause'||heard.action==='resume')await run('hold',{held:heard.action==='pause'})
       if(heard.action==='stop'){
         const job=data.jobs.find(j=>j.state==='running')
@@ -169,13 +209,14 @@ function Launcher({sessionId}) {
       onKeyDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();if(e.target===dialog.current)close()}}>
       {visible && <div className="os-body">
         <header>
-          {settings?<button aria-label="返回任务管理" onClick={()=>configure(false)}><Icon name="back"/></button>:<span className="os-brand"><Icon name="paperPlane" size={23}/></span>}
-          <h2>{settings?'在线模型':'OpenSkydive'}</h2>
-          {!settings && <button className="os-hold" disabled={busy||listening} onClick={()=>run('hold',{held:!data.held})}>
+          {detail?<button aria-label="返回任务管理" onClick={back}><Icon name="back"/></button>:<span className="os-brand"><Icon name="paperPlane" size={23}/></span>}
+          <h2>{permissions?'权限检查':settings?'在线模型':'OpenSkydive'}</h2>
+          {!detail && <button className="os-hold" disabled={busy||listening} onClick={()=>run('hold',{held:!data.held})}>
             <Icon name={data.held?'play':'pause'} size={15}/>{data.held?'继续队列':controls.hold}</button>}
           <button aria-label="关闭面板" onClick={close}><Icon name="close" size={20}/></button>
         </header>
-        {settings ? <Settings current={remote} select={value=>{online(value);configure(false)}}/>:<>
+        {permissions ? <Permissions access={accessInfo} blocked={data.blocked} openDSH={navigate?openDSH:null} voiceError={voiceError}/>:
+         settings ? <Settings current={remote} select={value=>{online(value);configure(false)}}/>:<>
           <section className="os-compose">
             <textarea ref={editor} maxLength={1500} value={listening?data.partial||'请说话，停顿后提交…':goal} readOnly={listening||busy}
               aria-label="任务目标" placeholder="输入任务，或点语音说「短任务，标出保存按钮」" onChange={e=>setGoal(e.target.value)}/>
@@ -198,9 +239,17 @@ function Launcher({sessionId}) {
               <label>本机模型<select aria-label="本机模型" value={data.model||''} disabled={busy||!!data.preparing||listening} onChange={e=>run('select',{id:e.target.value})}>
                 {data.models.map(m=><option key={m.id} value={m.id}>{m.name}{m.ready?'  ✓':''}</option>)}
               </select></label>}
+            <button className="os-permissions" disabled={busy||listening} onClick={()=>inspect(true)}>权限检查</button>
             <button disabled={busy||listening} onClick={()=>configure(true)}><Icon name="gear"/>配置在线 API</button>
           </div>
-          {(error||data.problem||blocked)&&<p role="alert">{error||data.problem||'DSH 已禁止系统输入'}</p>}
+          {(blocked||needsAccess)&&<div className="os-callout os-access-line" role="status">
+            <div>{blocked?'DSH 尚未允许请求键鼠控制':mode==='control'?'点击和输入需要 Mac 辅助功能权限':'请允许屏幕录制或辅助功能，才能定位控件'}
+              {blocked&&<small>只想标出位置？切换到「仅指引」即可。</small>}</div>
+            {blocked&&navigate&&<button disabled={listening} onClick={openDSH}>打开 DSH 设置</button>}
+            <button className="os-primary" disabled={listening} onClick={()=>inspect(true)}>{blocked?'看演示':'去授权'}</button>
+          </div>}
+          {data.held&&<p className="os-note">队列已暂停。准备好后点右上角「继续队列」。</p>}
+          {(error||data.problem)&&<p role="alert">{error||data.problem}</p>}
           {!data.jobs.length && !goal && !listening && <div className="os-examples">{examples.map(text=><button key={text} onClick={()=>{setGoal(text);editor.current.focus()}}>{text}</button>)}</div>}
           <Jobs data={data} run={run} busy={busy}/>
           <p className="os-note">{remote?'在线发送任务和屏幕文字'+(remote.images?'及整屏截图':''):'屏幕内容留在本机'} · 切到目标窗口后，在 Mac 控制条点「开始」。双按 Esc 停止。</p>
@@ -223,6 +272,9 @@ export function apply(ctx){
   })
   ctx.slots.inject('conversation.input.right',()=>ctx.slots.register({
     name:'conversation.input.right',id:'openskydive-plane',order:8,
-    inject:sessionId=>({sessionId})
+    inject:sessionId=>{
+      const nav=ctx.get?.('pluginNavigation')
+      return {sessionId,navigate:nav?.openItem ? ()=>nav.openItem('ui-cua')!==false : null}
+    }
   },Launcher))
 }
