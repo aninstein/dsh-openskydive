@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module'
 import { direct } from './intent.mjs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -7,6 +8,7 @@ import { catalog, selectModel, selectedModel } from './models.mjs'
 import { prepare, ready } from './ollama.mjs'
 import { TaskQueue } from './tasks.mjs'
 
+const version = createRequire(import.meta.url)('../package.json').version
 const path = '/api/openskydive.tasks'
 const storage = process.env.DSH_HOME || join(homedir(),'.dsh')
 const host = import.meta.url.includes('/profiles/desktop/') ? 'desktop' : 'web'
@@ -18,7 +20,7 @@ export class EmbeddedBoard {
     this.connect = connect
     this.lifetime = new AbortController()
     this.openRequests = new Map()
-    this.options = {file,run:(...args)=>run(...args,blocked),update:()=>{}}
+    this.options = {file,run:(job,signal,progress)=>run(job,signal,progress,blocked,true),update:()=>{}}
   }
 
   open(sessionId) {
@@ -98,7 +100,7 @@ export class EmbeddedBoard {
       if (op === 'retry' && this.blocked() && job.mode === 'control') throw Error('DSH 已禁止系统输入')
       queue.command({op,id})
     } else if (op !== 'state') throw Error('未知操作')
-    return {jobs:queue.jobs,held:queue.held,blocked:this.blocked(),model:selectedModel(),
+    return {version,jobs:queue.jobs,held:queue.held,blocked:this.blocked(),model:selectedModel(),
       models:catalog.map(m=>({...m,ready:ready(m.id)})),preparing:this.preparing,problem:this.problem,
       partial:this.mic?.client===client ? this.mic.partial : ''}
   }

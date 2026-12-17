@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 
+import { direct } from './intent.mjs'
 import { checkModel, defaultModel } from './models.mjs'
 
 export const budgets = {
@@ -46,6 +47,8 @@ export class TaskQueue {
         typeof remote.images !== 'boolean' || !/^[a-f0-9]{64}$/.test(remote.fingerprint))) throw Error('在线配置无效')
     const job = { id:randomUUID(), goal:goal.trim(), model:checkModel(model), kind, mode, until:until.trim(),
       created:Date.now(), state:'queued', completed:0, limit:budgets[kind].steps, result:'' }
+    const plan=direct(job)
+    if(plan)job.routine=plan.routine
     if (remote) {
       const {provider, model, images, fingerprint} = remote
       job.remote = {provider, model, images, fingerprint}
@@ -110,7 +113,7 @@ export class TaskQueue {
           : error.message?.includes('OpenSkydive 已停止') ? 'user-stopped' : 'interrupted'
       } finally {
         // Wait for the helper to release the desktop before the next job starts.
-        if (job.state !== 'done') this.held = true
+        if (job.state !== 'done' && this.jobs.some(j=>j.state==='queued')) this.held = true
         this.active = undefined
         this.save()
         this.schedule()

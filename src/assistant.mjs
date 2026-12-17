@@ -10,7 +10,7 @@ import { withModel, ready, prepare } from './ollama.mjs'
 import { catalog, defaultModel, selectModel, selectedModel } from './models.mjs'
 import { TaskQueue } from './tasks.mjs'
 
-export async function runDesktop(job, signal, progress, blocked = () => false) {
+export async function runDesktop(job, signal, progress, blocked = () => false, submitted = false) {
   const plan=direct(job)
   if (plan && ['draft','manual'].includes(plan.routine))return runRoutine(plan,null,signal)
   if (!plan && !job.remote && !ready(job.model)) throw Error('请先准备本地模型')
@@ -20,7 +20,8 @@ export async function runDesktop(job, signal, progress, blocked = () => false) {
   const combined = AbortSignal.any([signal, stopped.signal])
   const send = request => {
     if (job.mode === 'control' && blocked()) throw Error('DSH 已禁止系统输入')
-    return bridge.send(request, combined)
+    const start = request.op === 'routine' || request.op === 'start'
+    return bridge.send(start && submitted ? {...request, submitted:true} : request, combined)
   }
   try {
     if (plan) return await runRoutine(plan,send,combined)

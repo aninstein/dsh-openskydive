@@ -1,5 +1,6 @@
 import React,{useState,useEffect,useRef} from 'react'
 import {PetStateMachine} from '../src/pet/PetStateMachine'
+import {version as clientVersion} from '../package.json'
 import {direct,intent,outcomes} from '../src/intent.mjs'
 import {request} from './api'
 import {Icon} from './icons'
@@ -83,7 +84,7 @@ function Jobs({data,run,busy}) {
       {!jobs.length && <div className="os-empty"><Icon name="list" size={25}/>{data.jobs.length?'没有匹配的任务':'还没有任务，试试上面的语音指令或示例。'}</div>}
       {jobs.map(j=><div className="os-job" key={j.id}>
         <Icon name={j.kind==='short'?'bolt':'list'}/>
-        <div><strong>{j.goal}</strong><small>{j.kind==='short'?'短任务':'长任务'} · {j.mode==='guide'?'仅指引':'允许操作'} · {direct(j)?'本机快捷操作':j.remote?.model || data.models.find(m=>m.id===j.model)?.name} · {j.completed}/{j.limit} 步{j.result?.startsWith('API ') && ' · '+j.result}</small><Receipt job={j}/></div>
+        <div><strong>{j.goal}</strong><small>{j.kind==='short'?'短任务':'长任务'} · {j.mode==='guide'?'仅指引':'允许操作'} · {j.routine?'本机快捷操作':j.remote?.model || data.models.find(m=>m.id===j.model)?.name} · {j.completed}/{j.limit} 步{j.result?.startsWith('API ') && ' · '+j.result}</small><Receipt job={j}/></div>
         <span data-state={j.state}>{names[j.state]}</span>
         {active(j)?<button disabled={busy} onClick={()=>run('cancel',{id:j.id})}>取消</button>:
           <><button disabled={busy} aria-label="重试" title="按原配置重试" onClick={()=>run('retry',{id:j.id})}><Icon name="retry"/></button>
@@ -109,10 +110,11 @@ function Launcher({sessionId,navigate}) {
   const suggestion=intent(goal)
   const manual=['draft','manual'].includes(suggestion?.routine)
   const switchMode=suggestion&&!manual&&mode==='guide'
-  const plan=direct({goal,mode,until})
+  const plan=switchMode?suggestion:direct({goal,mode,until})
+  const mismatched=data.model && data.version!==clientVersion
   const ready=!!(remote||model?.ready||plan)
   const pet=useCompanion(data)
-  const blocked=data.blocked && mode==='control'
+  const blocked=data.blocked && (mode==='control'||switchMode)
   const needsAccess=!plan && !switchMode && os && os.accessibility!=='allowed' && (mode==='control'||os.screen!=='allowed')
   const detail=settings||permissions
   const working=data.jobs.some(active)
@@ -194,8 +196,9 @@ function Launcher({sessionId,navigate}) {
     }catch(e){warn(e.message);return false}finally{wait(false)}
   }
   async function add(text=goal,type=kind){
-    if(!text.trim()||blocked||manual||switchMode||(!ready&&!direct({goal:text,mode,until})))return
-    if(await run('add',{goal:text,kind:type,mode,until:mode==='control'?until:'',model:data.model,remote})){
+    const taskMode=switchMode?'control':mode
+    if(!text.trim()||blocked||manual||mismatched||(!ready&&!direct({goal:text,mode:taskMode,until})))return
+    if(await run('add',{goal:text,kind:type,mode:taskMode,until:mode==='control'?until:'',model:data.model,remote})){
       setGoal('');receipt('')
       if(!data.held&&!working)close()
     }
@@ -221,7 +224,10 @@ function Launcher({sessionId,navigate}) {
       if(heard.action==='add'){
         if(heard.kind)length(heard.kind)
         setGoal([goal,heard.goal].filter(Boolean).join(' '))
-        if(!goal&&!until&&ready&&!blocked&&!intent(heard.goal))await add(heard.goal,heard.kind||kind)
+        const spoken=intent(heard.goal)
+        if(!goal&&!until&&!blocked&&((!spoken&&ready)||(mode==='control'&&spoken&&!['draft','manual','document','wechat'].includes(spoken.routine)))){
+          await add(heard.goal,heard.kind||kind)
+        }
       }
     }catch(e){if(id===voice.current)warn(e.message)}
     finally{if(id===voice.current){voice.current++;record(false)}}
@@ -235,13 +241,14 @@ function Launcher({sessionId,navigate}) {
       {visible && <div className="os-body">
         <header>
           {detail?<button aria-label="返回任务管理" onClick={back}><Icon name="back"/></button>:<span className="os-brand"><Icon name="paperPlane" size={23}/></span>}
-          <h2>{permissions?'权限检查':settings?'在线模型':'OpenSkydive'}</h2>
+          <h2>{permissions?'权限检查':settings?'在线模型':<>OpenSkydive <small className="os-version">v{data.version||clientVersion}</small></>}</h2>
           {!detail && <button className="os-hold" disabled={busy||listening} onClick={()=>run('hold',{held:!data.held})}>
             <Icon name={data.held?'play':'pause'} size={15}/>{data.held?'继续队列':controls.hold}</button>}
           <button aria-label="关闭面板" onClick={close}><Icon name="close" size={20}/></button>
         </header>
         {permissions ? <Permissions access={accessInfo} blocked={data.blocked} openDSH={navigate?openDSH:null} voiceError={voiceError}/>:
          settings ? <Settings current={remote} select={value=>{online(value);configure(false)}}/>:<>
+          {mismatched&&<p role="alert">界面和运行中的插件版本不一致，请完全退出并重启 DSH。</p>}
           <section className="os-compose">
             <textarea ref={editor} maxLength={1500} value={listening?data.partial||'请说话，停顿后提交…':goal} readOnly={listening||busy}
               aria-label="任务目标" placeholder="输入任务，或点语音说「短任务，标出保存按钮」" onChange={e=>setGoal(e.target.value)}/>
@@ -255,9 +262,9 @@ function Launcher({sessionId,navigate}) {
               </select>
               <span style={{flex:1}}/>
               <button disabled={busy} className={listening?'os-danger':''} onClick={listen} title="本机普通话识别，停顿约 1.6 秒后提交"><Icon name="wave"/>{listening?'取消收音':'语音'}</button>
-              {manual?null:switchMode?<button className="os-primary" disabled={listening||busy} onClick={()=>access('control')}>切换到允许操作</button>:
-              !ready&&model?<button className="os-primary" disabled={!!data.preparing||busy||listening} onClick={()=>run('prepare',{id:model.id})}>{data.preparing||'下载 '+model.size}</button>:
-                <button className="os-primary" disabled={!goal.trim()||busy||!ready||blocked||listening} onClick={()=>add()}><Icon name="plus"/>加入队列</button>}
+              {manual?null:!ready&&model?<button className="os-primary" disabled={!!data.preparing||busy||listening} onClick={()=>run('prepare',{id:model.id})}>{data.preparing||'下载 '+model.size}</button>:
+                <button className="os-primary" disabled={!goal.trim()||busy||!ready||blocked||listening||!!mismatched} onClick={()=>add()}>
+                  <Icon name={data.held||working?'plus':'play'}/>{data.held||working?(switchMode?'允许并排队':'加入队列'):switchMode?'允许并执行':'直接执行'}</button>}
             </footer>
           </section>
           <div className="os-model">
@@ -269,11 +276,10 @@ function Launcher({sessionId,navigate}) {
             <button disabled={busy||listening} onClick={()=>configure(true)}><Icon name="gear"/>配置在线 API</button>
           </div>
           {manual&&<Draft key={goal} plan={suggestion}/>}
-          {switchMode&&<p>仅指引不会打开应用。请先切换到「允许操作」，再加入队列。</p>}
-          {plan&&!manual&&<p>本机快捷操作 · {plan.routine==='document'?'使用飞书 CLI 当前账号新建一份空白文档':plan.routine==='chinext'?'打开东方财富并查询腾讯行情':plan.routine==='wechat'?'仅启动微信，不读取聊天或模拟输入':'通过 macOS 打开应用'}，在控制条点「开始」确认。</p>}
+          {plan&&!manual&&<p>本机快捷操作 · {plan.routine==='document'?'使用飞书 CLI 当前账号新建一份空白文档':plan.routine==='chinext'?'打开东方财富并查询腾讯行情':plan.routine==='wechat'?'仅启动微信，不读取聊天或模拟输入':'通过 macOS 打开应用'}。{switchMode?'仅本次授权，保留「仅指引」默认设置。':'无需在小窗口确认。'}</p>}
           {!manual&&(blocked||needsAccess)&&<div className="os-callout os-access-line" role="status">
             <div>{blocked?'DSH 尚未允许请求键鼠控制':mode==='control'?'点击和输入需要 Mac 辅助功能权限':'请允许屏幕录制或辅助功能，才能定位控件'}
-              {blocked&&<small>只想标出位置？切换到「仅指引」即可。</small>}</div>
+              {blocked&&<small>请在「自动电脑操作」的偏好设置中开启键鼠请求。</small>}</div>
             {blocked&&navigate&&<button disabled={listening} onClick={openDSH}>打开 DSH 设置</button>}
             <button className="os-primary" disabled={listening} onClick={()=>inspect(true)}>{blocked?'看演示':'去授权'}</button>
           </div>}
@@ -281,7 +287,7 @@ function Launcher({sessionId,navigate}) {
           {(error||data.problem)&&<p role="alert">{error||data.problem}</p>}
           {!goal && !listening && <div className="os-examples">{examples.map(text=><button key={text} onClick={()=>{setGoal(text);editor.current.focus()}}>{text}</button>)}</div>}
           <Jobs data={data} run={run} busy={busy}/>
-          {!plan&&!switchMode&&<p className="os-note">{remote?'在线发送任务和屏幕文字'+(remote.images?'及整屏截图':''):'屏幕内容留在本机'} · 切到目标窗口后，在 Mac 控制条点「开始」。双按 Esc 停止。</p>}
+          {!plan&&!switchMode&&<p className="os-note">{remote?'在线发送任务和屏幕文字'+(remote.images?'及整屏截图':''):'屏幕内容留在本机'} · 开始前有 3 秒切到目标窗口。双按 Esc 停止。</p>}
         </>}
       </div>}
     </dialog>

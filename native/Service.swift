@@ -4,6 +4,7 @@ struct Request: Decodable {
     let op: String
     let permission: String?
     let routine: String?
+    let submitted: Bool?
     let profile: ProfileInput?
     let remote: OnlineReference?
     let instructions, prompt, jpeg: String?
@@ -70,11 +71,23 @@ final class Service {
             destination = "\(ref.provider.rawValue) · \(ref.model)\n\(host) 将收到任务、屏幕文字、控件、操作记录" +
                 (images ? "及整屏截图。" : "。不发送截图。")
         }
+        // Only the embedded task manager can mark a submitted task. Agent calls
+        // and the independent assistant retain their on-device confirmation.
+        let submitted = request.submitted == true && (shortcut != nil || request.local == true || online != nil)
         let panel = Controls(goal: request.local == true || online != nil ? goal : String(goal.prefix(90)),
-            control:control, image:images, local:request.local == true, screen:screen, online:destination, shortcut:shortcut)
+            control:control, image:images, local:request.local == true, screen:screen, visible:!submitted || shortcut == nil,
+            online:destination, shortcut:shortcut, submitted:submitted)
         bar = panel
         while !panel.approved { try await Task.sleep(for: .milliseconds(50)) }
         if shortcut != nil {return}
+        if submitted {
+            for second in (1...3).reversed() {
+                while panel.paused {try await Task.sleep(for:.milliseconds(100))}
+                panel.show("请切到目标窗口 · \(second) 秒后自动开始 · 双按 Esc 停止")
+                try await Task.sleep(for:.seconds(1))
+            }
+            while panel.paused {try await Task.sleep(for:.milliseconds(100))}
+        }
         if control {
             await PrivacyAccess.accessibility.prompt()
             if !AXIsProcessTrusted() { throw Failure("打开纸飞机 → 权限检查，允许辅助功能后重试。") }

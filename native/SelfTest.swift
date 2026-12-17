@@ -33,6 +33,11 @@ import AppKit
         reply(["jpeg": jpeg.base64EncodedString(), "width": screen.width, "height": screen.height])
         return
     }
+    let submitted = Controls(goal:"测试",control:true,image:false,local:true,screen:NSScreen.screens.first!,visible:false,submitted:true)
+    guard submitted.approved, submitted.review.state == .off, submitted.primary.title == "暂停",submitted.task.isHidden,
+          !submitted.panel.isVisible else {throw Failure("direct run should not require confirmation")}
+    submitted.toggle()
+    guard submitted.paused else {throw Failure("direct run must still pause")}
     let bar = Controls(goal: "标出保存按钮", control: true, image: true, local: true, screen: NSScreen.screens.first!, visible: false)
     guard bar.panel.frame.width >= 380, bar.panel.frame.height >= 110, bar.panel.frame.height < 500,
           !bar.approved, bar.review.state == .on else { throw Failure("Unexpected panel: \(bar.panel.frame)") }

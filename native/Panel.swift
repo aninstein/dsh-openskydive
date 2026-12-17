@@ -25,7 +25,7 @@ final class Controls: NSObject {
     var lastActivity = ProcessInfo.processInfo.systemUptime
     var delay: UInt64 { [280, 90, 25][max(0, speed.selectedSegment)] }
 
-    init(goal: String, control: Bool, image: Bool, local: Bool, screen: NSScreen, visible: Bool = true, online: String? = nil, shortcut: String? = nil) {
+    init(goal: String, control: Bool, image: Bool, local: Bool, screen: NSScreen, visible: Bool = true, online: String? = nil, shortcut: String? = nil, submitted: Bool = false) {
         originalGoal = goal
         super.init()
         panel.level = .floating
@@ -69,6 +69,13 @@ final class Controls: NSObject {
         if let shortcut {
             status.stringValue = shortcut + "\n点「开始」执行此操作，无需切换窗口。"
             options.isHidden = true
+        }
+        if submitted {
+            approved = true
+            review.state = .off
+            task.isHidden = true
+            primary.title = "暂停"
+            status.stringValue = shortcut ?? "请切换到目标窗口，3 秒后自动开始。"
         }
         let stack = NSStackView(views: [row, task, status, options, edit])
         stack.orientation = .vertical

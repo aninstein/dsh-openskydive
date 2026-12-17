@@ -72,5 +72,8 @@ test('a model assertion alone requires user review', async () => {
   q.add({goal:'submit a draft'})
   await q.idle
   assert.equal(q.jobs[0].state,'review')
-  assert.equal(q.held,true)
+  assert.equal(q.held,false)
+  q.add({goal:'another manual request'})
+  await q.idle
+  assert.equal(q.jobs[1].state,'review')
 })
