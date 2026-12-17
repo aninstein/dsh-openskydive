@@ -1,14 +1,15 @@
 import SwiftUI
 import Darwin
 
-private let lime = Color(red:0.71, green:0.98, blue:0.46)
-private let page = Color(red:0.066, green:0.086, blue:0.126)
-private let rail = Color(red:0.092, green:0.114, blue:0.162)
-private let faded = Color(red:0.66, green:0.70, blue:0.77)
-private let rule = Color.white.opacity(0.1)
+let lime = Color(red:0.71, green:0.98, blue:0.46)
+let page = Color(red:0.066, green:0.086, blue:0.126)
+let rail = Color(red:0.092, green:0.114, blue:0.162)
+let faded = Color(red:0.66, green:0.70, blue:0.77)
+let rule = Color.white.opacity(0.1)
 
-private struct Job: Identifiable, Decodable {
+struct Job: Identifiable, Decodable {
     let id, goal, model, kind, mode, until, state, result: String
+    let answer: String?
     let remote: OnlineReference?
     let limit, completed: Int
     let created: Double
@@ -25,11 +26,11 @@ private struct Job: Identifiable, Decodable {
          "restarted":"上次会话未完成","unverified":"未找到回执","interrupted":"请核对现场","stopped-or-failed":"执行中止"][result] ?? ""
     }
 }
-private struct ModelChoice: Identifiable, Decodable {
+struct ModelChoice: Identifiable, Decodable {
     let id, name, size: String
     let ready: Bool
 }
-private struct Snapshot: Decodable {
+struct Snapshot: Decodable {
     var models: [ModelChoice] = []
     var model = ""
     var selected: ModelChoice? { models.first { $0.id == model } }
@@ -49,8 +50,57 @@ private struct Logo: View {
 }
 
 @MainActor
-private final class AssistantModel: ObservableObject {
+final class AssistantModel: ObservableObject {
     @Published var data = Snapshot()
+    @Published var section = isPersonalApp ? "chat" : "tasks" {
+        didSet { if section != "chat" { directVoice = false } }
+    }
+    @Published var personal = PersonalState()
+    @Published var question = ""
+    @Published var directVoice = false
+    @Published var speechSettings = false
+    @Published var permissions = false
+    let reader = Reader()
+    var voiceHint:String {
+        isPersonalApp && UserDefaults.standard.bool(forKey:"cloudASR") ? "豆包 · 点停止上传" : "本机听写 · 停顿提交"
+    }
+    var canAsk:Bool {
+        ready && transcript == nil && personal.status.isEmpty && question.utf16.count <= 1500 &&
+            !question.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+    }
+    func ask() {
+        guard canAsk else { return }
+        reader.stop()
+        var payload:JSON = ["op":"ask","text":question]
+        if let online { payload["remote"] = online.fields }
+        personal.status = "正在思考"
+        notice = ""
+        reply(payload)
+        question = ""
+    }
+    func speak(_ text:String) {
+        reader.speak(text) { [weak self] in self?.notice = $0 }
+    }
+    func accept(_ state:PersonalState) {
+        let responding = !personal.status.isEmpty
+        personal = state
+        if responding, state.status.isEmpty, let item = state.messages.last, item.role == "assistant",
+           item.desktop == nil, transcript == nil, UserDefaults.standard.bool(forKey:"autoSpeak") {
+            speak(item.text)
+        }
+    }
+    func dispatchDesktop(_ text:String, length:String = "long") {
+        guard ready, !text.isEmpty, transcript == nil, text.utf16.count <= 1500 else { return }
+        reader.stop()
+        var payload:JSON = ["op":"add","goal":text,"kind":length,"mode":"control","until":""]
+        if let online { payload["remote"] = online.fields }
+        reply(payload)
+        if question == text { question = "" }
+        section = "tasks"
+        filter = 0
+        query = ""
+        if !data.held && running == nil { dismissMini(); hide() }
+    }
     @Published var query = ""
     @Published var filter = 0
     @Published var goal = ""
@@ -77,12 +127,26 @@ private final class AssistantModel: ObservableObject {
     }
     func handle(_ intent: VoiceIntent) {
         switch intent {
-        case .board: show()
+        case .board: section = "tasks"; show()
         case .pause: if !data.held { emit("hold") }
         case .resume: if data.held { emit("hold") }
         case .stop: if let job = running { emit("cancel", id:job.id) }
         case .discard: break
         case .task(let text, let length):
+            if isPersonalApp && section == "chat" && directVoice && ready && text.utf16.count <= 1500 {
+                directVoice = false
+                dispatchDesktop(text,length:length ?? "long")
+                return
+            }
+            if isPersonalApp && section != "tasks" && length == nil {
+                section = "chat"
+                show()
+                let draft = !question.isEmpty
+                question += (draft ? " " : "") + text
+                if !draft { ask() }
+                return
+            }
+            section = "tasks"
             let draft = !goal.isEmpty || !receipt.isEmpty
             if let length { kind = length }
             goal += (goal.isEmpty ? "" : " ") + text
@@ -109,7 +173,7 @@ private final class AssistantModel: ObservableObject {
             return lhs.active ? lhs.created < rhs.created : lhs.created > rhs.created
         }
     }
-    func emit(_ op: String, id: String = "") { reply(["op":op,"id":id]) }
+    func emit(_ op: String, id: String = "") { if op == "quit" { voice.cancel(); reader.stop() }; reply(["op":op,"id":id]) }
     func add() {
         guard canAdd else { return }
         notice = ""
@@ -120,10 +184,11 @@ private final class AssistantModel: ObservableObject {
         receipt = ""
         filter = 0
         query = ""
+        if isPersonalApp && !data.held && running == nil { dismissMini(); hide() }
     }
     var canAdd: Bool {
         transcript == nil && ready && !goal.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty &&
-        goal.utf16.count <= 1500 && receipt.utf16.count <= 160 && (mode == "guide" || !data.blocked)
+        goal.utf16.count <= 1500 && receipt.utf16.count <= 160 && (mode != "control" || !data.blocked)
     }
 }
 
@@ -142,16 +207,17 @@ private struct DragGrip: NSViewRepresentable {
     func updateNSView(_ view:NSView, context: Context) {}
 }
 
-private struct Mic: View {
+struct Mic: View {
     @ObservedObject var model: AssistantModel
     var body: some View {
         let active = model.transcript != nil
-        Button { model.voice.toggle() } label: {
-            Image(systemName:active ? "xmark" : "waveform")
+        let uploading = model.voice.recordingCloud
+        Button { model.reader.stop(); model.voice.toggle() } label: {
+            Image(systemName:uploading ? "stop.fill" : active ? "xmark" : "waveform")
                 .font(.system(size:16, weight:.semibold)).foregroundStyle(active ? Color.white : page)
                 .frame(width:34,height:34).background(active ? Color.red : lime,in:Circle())
-        }.buttonStyle(.plain).help(active ? "取消收音" : "语音下达任务 · 普通话")
-        .accessibilityLabel(active ? "取消收音" : "语音下达任务")
+        }.buttonStyle(.plain).disabled(isPersonalApp && model.section == "chat" && !model.personal.status.isEmpty && !active).help(uploading ? "停止并上传录音" : active ? "取消收音" : "语音下达任务 · 普通话")
+        .accessibilityLabel(uploading ? "停止并上传录音" : active ? "取消收音" : "语音下达任务")
     }
 }
 
@@ -177,7 +243,7 @@ private struct Companion: View {
                 Button { model.emit("cancel", id:j.id) } label: { Image(systemName:"stop.circle.fill").foregroundStyle(.red) }.help("停止当前任务")
             }
             Mic(model:model)
-            Button(action:model.show) { Image(systemName:"list.bullet.rectangle") }.help("任务管理")
+            Button { model.section = "tasks"; model.show() } label: { Image(systemName:"list.bullet.rectangle") }.help("任务管理")
             Button(action:model.dismissMini) {
                 Image(systemName:"xmark").font(.system(size:14,weight:.medium)).frame(width:23,height:28).foregroundStyle(faded)
             }.help("关闭浮窗，可从菜单栏重新打开").accessibilityLabel("关闭浮窗")
@@ -196,18 +262,38 @@ private struct Board: View {
     @ObservedObject var model: AssistantModel
     @FocusState private var composing: Bool
     var sidebar: some View {
-        VStack(alignment:.leading, spacing:8) {
-            HStack(spacing:10) { Logo(); Text("OpenSkydive").font(.system(size:19,weight:.bold)) }.padding(.bottom,32)
+        VStack(alignment:.leading, spacing:isPersonalApp ? 6:8) {
+            HStack(spacing:10) { Logo(); Text("OpenSkydive").font(.system(size:19,weight:.bold)) }.padding(.bottom,isPersonalApp ? 10:32)
+            if isPersonalApp {
+                ForEach(["chat","memory","speech","permissions"],id:\.self) { key in
+                    Button {
+                        model.voice.cancel()
+                        if key == "speech" { model.reader.stop(); model.speechSettings = true }
+                        else if key == "permissions" { model.permissions = true }
+                        else { model.section = key }
+                    } label: {
+                        HStack(spacing:12) {
+                            Image(systemName:key == "chat" ? "bubble.left.and.text.bubble.right" : key == "memory" ? "bookmark" : key == "speech" ? "waveform" : "lock.shield").frame(width:18)
+                            Text(key == "chat" ? "个人助理" : key == "memory" ? "我的记忆" : key == "speech" ? "语音设置" : "权限检查")
+                            Spacer()
+                        }.padding(.horizontal,12).frame(height:33)
+                        .foregroundStyle(model.section == key ? lime : .white)
+                        .background(model.section == key ? lime.opacity(0.1) : .clear,in:RoundedRectangle(cornerRadius:9))
+                        .contentShape(Rectangle())
+                    }
+                }
+                Divider().padding(.vertical,5)
+            }
             Text("任务视图").foregroundStyle(faded).font(.system(size:12,weight:.medium)).padding(.bottom,4)
             ForEach(0..<4) { index in
-                Button { model.filter = index } label: {
+                Button { model.voice.cancel(); model.section = "tasks"; model.filter = index } label: {
                     HStack(spacing:12) {
                         Image(systemName:["square.grid.2x2","bolt","list.number","clock"][index]).frame(width:18)
                         Text(["全部任务","短任务","长任务","历史记录"][index])
                         Spacer()
-                    }.padding(.horizontal,12).frame(height:42)
-                    .foregroundStyle(model.filter == index ? lime : .white)
-                    .background(model.filter == index ? lime.opacity(0.1) : .clear,in:RoundedRectangle(cornerRadius:9))
+                    }.padding(.horizontal,12).frame(height:isPersonalApp ? 33:42)
+                    .foregroundStyle(model.section == "tasks" && model.filter == index ? lime : .white)
+                    .background(model.section == "tasks" && model.filter == index ? lime.opacity(0.1) : .clear,in:RoundedRectangle(cornerRadius:9))
                     .contentShape(Rectangle())
                 }
             }
@@ -233,7 +319,7 @@ private struct Board: View {
                     .padding(.vertical,9).background(.white.opacity(0.08),in:RoundedRectangle(cornerRadius:8))
             }.padding(.vertical,4).disabled(model.data.preparing)
             Text("切换仅影响新任务").font(.system(size:12)).foregroundStyle(faded)
-            Divider().padding(.vertical,12)
+            Divider().padding(.vertical,isPersonalApp ? 5:12)
             Button { model.emit("quit") } label: { Label("退出桌面助手",systemImage:"power").foregroundStyle(faded) }
         }.buttonStyle(.plain).font(.system(size:15)).padding(22).padding(.top,28).frame(width:219).background(rail)
     }
@@ -245,7 +331,7 @@ private struct Board: View {
                 if let text = model.transcript {
                     Text(text).font(.system(size:18)).foregroundStyle(lime).lineLimit(2)
                     Spacer()
-                    Text("停顿后提交 · 点 × 取消").foregroundStyle(faded)
+                    Text(model.voiceHint).foregroundStyle(faded)
                 } else {
                     TextField("点声波说「短任务，标出保存按钮」，或在这里输入…",text:$model.goal,axis:.vertical)
                 .focused($composing).onChange(of:model.focusRequested) {
@@ -262,6 +348,7 @@ private struct Board: View {
                     Text("长任务").tag("long")
                 }.pickerStyle(.segmented).frame(width:154).labelsHidden()
                 Picker("模式",selection:$model.mode) {
+                    if isPersonalApp { Text("只读屏幕").tag("read") }
                     Text("仅指引").tag("guide")
                     Text("允许操作").tag("control")
                 }.labelsHidden().frame(width:112)
@@ -299,12 +386,13 @@ private struct Board: View {
             HStack(spacing:14) {
                 Text(job.kind == "short" ? "短任务" : "长任务")
                 Text(job.remote?.model ?? model.data.models.first { $0.id == job.model }?.name ?? job.model).lineLimit(1)
-                Text(job.mode == "guide" ? "仅指引" : "操作桌面")
+                Text(job.mode == "read" ? "只读屏幕" : job.mode == "guide" ? "仅指引" : "操作桌面")
                 Text("\(job.completed) / \(job.limit) 步").monospacedDigit()
-                Text(job.detail)
+                Text(job.detail.isEmpty ? job.result : job.detail)
                 Spacer()
                 Text(Date(timeIntervalSince1970:job.created/1000),format:.dateTime.month().day().hour().minute())
             }.padding(.leading,32).foregroundStyle(faded)
+            if let answer = job.answer { Text(answer).textSelection(.enabled).padding(.leading,32) }
             if job.state == "running" { ProgressView(value:Double(job.completed),total:Double(job.limit)).tint(lime) }
             Divider().padding(.top,6)
         }.padding(.vertical,8)
@@ -313,6 +401,9 @@ private struct Board: View {
     var body: some View {
         HStack(spacing:0) {
             sidebar
+            if model.section != "tasks" {
+                PersonalView(model:model)
+            } else {
             VStack(alignment:.leading,spacing:21) {
                 HStack {
                     Text("任务管理").font(.system(size:27,weight:.semibold))
@@ -341,7 +432,7 @@ private struct Board: View {
                         VStack(spacing:15) {
                             Image(systemName:"square.stack.3d.up").font(.system(size:32)).foregroundStyle(faded)
                             Text(model.query.isEmpty ? "还没有任务" : "没有匹配的任务").font(.system(size:17,weight:.medium))
-                            Text("试试「标出保存按钮」。每项任务开始前都会在本机请求确认。").foregroundStyle(faded)
+                            Text(isPersonalApp ? "加入队列后自动开始，运行时可在浮窗停止。" : "试试「标出保存按钮」。每项任务开始前都会在本机请求确认。").foregroundStyle(faded)
                         }.frame(maxWidth:.infinity).padding(.top,52)
                     } else {
                         LazyVStack(spacing:0) { ForEach(model.filtered) { job in row(job) } }
@@ -349,7 +440,10 @@ private struct Board: View {
                 }
                 Text("任务文字和进度保存在此 Mac。停止不会撤销已执行的步骤。").foregroundStyle(faded).font(.system(size:12))
             }.padding(32).padding(.top,15)
+            }
         }.frame(width:1050,height:680).background(page).foregroundStyle(.white).preferredColorScheme(.dark)
+        .sheet(isPresented:$model.permissions) { PermissionSettings() }
+        .sheet(isPresented:$model.speechSettings) { SpeechSettings() }
         .sheet(isPresented:$model.settings) {
             OnlineSettings(current:model.online?.provider ?? .deepseek) { model.online = $0 }
         }
@@ -357,12 +451,13 @@ private struct Board: View {
 }
 
 @MainActor
-final class AssistantHost: NSObject, NSWindowDelegate {
+final class AssistantHost: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private let model = AssistantModel()
     private let window = NSWindow(contentRect:NSRect(x:0,y:0,width:1050,height:680),
                                   styleMask:[.titled,.closable,.fullSizeContentView],backing:.buffered,defer:false)
     private let mini = FloatingPanel(contentRect:NSRect(x:0,y:0,width:330,height:72),
         styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
+    private var shortcut:Shortcut?
     private var item: NSStatusItem?
     private var idleTimer: Timer?
     private var lastActive = ProcessInfo.processInfo.systemUptime
@@ -373,12 +468,28 @@ final class AssistantHost: NSObject, NSWindowDelegate {
         status.button?.image = NSImage(systemSymbolName:"paperplane", accessibilityDescription:"OpenSkydive")
         status.button?.toolTip = "OpenSkydive"
         let menu = NSMenu()
-        for (title, action) in [("任务管理",#selector(show)),("显示浮窗",#selector(showMini)),("关闭浮窗",#selector(closeMini)),("退出 OpenSkydive",#selector(quit))] {
+        if isPersonalApp {
+            shortcut = Shortcut { [weak self] in self?.chat() }
+            let enabled = shortcut?.install() == true
+            menu.addItem(withTitle:enabled ? "个人助理    ⌃⌥空格" : "个人助理",action:#selector(chat),keyEquivalent:"").target = self
+            if !enabled { model.notice = "快捷键已被占用，请从菜单栏纸飞机打开助理。" }
+            let main = NSMenu()
+            let edit = NSMenu(title:"编辑")
+            for (title,action,key) in [("剪切","cut:","x"),("复制","copy:","c"),("粘贴","paste:","v"),("全选","selectAll:","a")] {
+                edit.addItem(withTitle:title,action:NSSelectorFromString(action),keyEquivalent:key)
+            }
+            main.addItem(withTitle:"OpenSkydive",action:nil,keyEquivalent:"").submenu = NSMenu()
+            main.addItem(withTitle:"编辑",action:nil,keyEquivalent:"").submenu = edit
+            NSApp.mainMenu = main
+        }
+        for (title, action) in [("任务管理",#selector(tasks)),("显示浮窗",#selector(showMini)),("关闭浮窗",#selector(closeMini)),("退出 OpenSkydive",#selector(quit))] {
             let entry = menu.addItem(withTitle:title,action:action,keyEquivalent:"")
             entry.target = self
         }
         status.menu = menu
     }
+    @objc private func chat() { model.voice.cancel(); model.section = "chat"; show() }
+    @objc private func tasks() { model.voice.cancel(); model.section = "tasks"; show() }
     @objc private func quit() { model.emit("quit") }
     @objc private func showMini() {
         if !NSScreen.screens.contains(where: { $0.visibleFrame.contains(mini.frame) }),
@@ -407,6 +518,7 @@ final class AssistantHost: NSObject, NSWindowDelegate {
         model.miniVisible = false
     }
     private func hideBoard() {
+        model.directVoice = false
         if !mini.isVisible { model.voice.cancel() }
         window.orderOut(nil)
     }
@@ -417,9 +529,9 @@ final class AssistantHost: NSObject, NSWindowDelegate {
     #endif
 
     func start() throws {
-        let notice = Notification.Name("io.github.aninstein.openskydive.show")
+        let notice = Notification.Name(isPersonalApp ? "io.github.aninstein.openskydive.personal.show" : "io.github.aninstein.openskydive.show")
         #if !SHOWCASE
-        let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/dsh-openskydive")
+        let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(isPersonalApp ? "Library/Application Support/OpenSkydive" : "Library/Application Support/dsh-openskydive")
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
         lock = open(folder.appendingPathComponent("assistant.lock").path, O_CREAT | O_RDWR, 0o600)
         guard lock >= 0 else { throw CocoaError(.fileWriteNoPermission) }
@@ -430,11 +542,12 @@ final class AssistantHost: NSObject, NSWindowDelegate {
         }
         DistributedNotificationCenter.default().addObserver(self,selector:#selector(show),name:notice,object:nil)
         #endif
+        if isPersonalApp { NSApp.delegate = self }
         model.show = { [weak self] in self?.show() }
         model.hide = { [weak self] in self?.hideBoard() }
         model.revealMini = { [weak self] in self?.showMini() }
         model.dismissMini = { [weak self] in self?.closeMini() }
-        window.title = "OpenSkydive · 任务管理"
+        window.title = isPersonalApp ? "OpenSkydive · 个人助理" : "OpenSkydive · 任务管理"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
@@ -475,6 +588,7 @@ final class AssistantHost: NSObject, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps:true)
         window.makeKeyAndOrderFront(nil)
     }
+    func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool) -> Bool { show(); return true }
     func windowShouldClose(_ sender:NSWindow) -> Bool { hideBoard(); return false }
     private func read() {
         DispatchQueue.global().async {
@@ -483,6 +597,8 @@ final class AssistantHost: NSObject, NSWindowDelegate {
                 if let data = try? JSONDecoder().decode(Snapshot.self,from:Data(line.utf8)) {
                     self.model.data = data
                     if !data.error.isEmpty { self.show() }
+                } else if let state = try? JSONDecoder().decode(PersonalEvent.self,from:Data(line.utf8)) {
+                    self.model.accept(state.personal)
                 } else if let flags = try? JSONSerialization.jsonObject(with:Data(line.utf8)) as? JSON {
                     if flags["show"] as? Bool == true { self.show() }
                     #if SHOWCASE

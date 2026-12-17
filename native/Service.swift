@@ -84,8 +84,7 @@ final class Service {
             destination = "\(ref.provider.rawValue) · \(ref.model)\n\(host) 将收到任务、屏幕文字、控件、操作记录" +
                 (images ? "及整屏截图。" : "。不发送截图。")
         }
-        // Only the embedded task manager can mark a submitted task. Agent calls
-        // and the independent assistant retain their on-device confirmation.
+        // A direct submission from the embedded or standalone UI starts after a countdown.
         let submitted = request.submitted == true && (shortcut != nil || request.local == true || online != nil)
         let panel = Controls(goal: request.local == true || online != nil ? goal : String(goal.prefix(90)),
             control:control, image:images, local:request.local == true, screen:screen, visible:true,
@@ -194,6 +193,12 @@ final class Service {
             return try await routine.run(bar!)
         }
         if request.op == "listen" { return await listenOnce() }
+        if request.op == "chat" {
+            guard let ref = request.remote, let profile = try OnlineProfile.read(ref.provider),
+                  profile.reference == ref, let system = request.instructions, let prompt = request.prompt,
+                  prompt.utf8.count <= 65536 else { throw Failure("请重新选择在线配置") }
+            return ["content":try await profile.complete(system:system,prompt:prompt)]
+        }
         if let profile = request.profile { return try await profile.handle(request.op) }
         if request.op == "start" { try await begin(request) }
         guard let panel = bar, panel.approved else { throw Failure("请先开始会话") }
@@ -263,10 +268,17 @@ struct OpenSkydive {
         }
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
-        if CommandLine.arguments.contains("--assistant") {
+        if isPersonalApp || CommandLine.arguments.contains("--assistant") {
+            let worker: Process?
+            do { worker = isPersonalApp ? try startWorker() : nil }
+            catch {
+                let alert = NSAlert(error:error)
+                alert.runModal()
+                return
+            }
             let assistant = AssistantHost()
             do { try assistant.start() } catch { exit(1) }
-            withExtendedLifetime(assistant) { app.run() }
+            withExtendedLifetime((assistant,worker)) { app.run() }
             return
         }
         signal(SIGTERM, SIG_IGN)

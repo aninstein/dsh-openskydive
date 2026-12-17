@@ -9,3 +9,5 @@ The [dsh-pet core](src/pet) is vendored unmodified from [ysyyhhh/dsh-pet a17346b
 [Freefall](https://github.com/walidboulanouar/freefall) informed the default local model choice. The unmodified [OnDeviceSpeech.swift](native/Freefall/OnDeviceSpeech.swift) from [Freefall 8fc22dd](https://github.com/walidboulanouar/freefall/blob/8fc22dd0255aebf05d1aa777dd2920ebdcdd472a/app/Sources/FreefallClient/OnDeviceSpeech.swift) is compiled into the native helper under the [MIT license](native/Freefall/LICENSE). OpenSkydive uses its on-device capability check, authorization, locale and request factory. Microphone capture, partial transcripts, queue commands and provider configuration are implemented here.
 
 Optional local inference downloads [Ollama](https://github.com/ollama/ollama/releases/tag/v0.40.23) and [Qwen3-VL](https://ollama.com/library/qwen3-vl:4b-instruct) separately. Their terms apply to those downloads.
+
+The standalone Mac package embeds a Node.js binary with its distribution license in Contents/Resources/Node-LICENSE. The package also includes Freefall-LICENSE and Spacedive-LICENSE. The optional Doubao speech client uses the Volcengine HTTP APIs.

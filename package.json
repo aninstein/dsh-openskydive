@@ -59,7 +59,8 @@
     "demo": "node examples/OrbitLab/run.mjs",
     "record": "node examples/OrbitLab/record.mjs",
     "build:client": "node scripts/client.mjs",
-    "pretest": "npm run build:client"
+    "pretest": "npm run build:client",
+    "build:personal": "bash scripts/build-personal.sh"
   },
   "devDependencies": {
     "esbuild": "0.28.2"

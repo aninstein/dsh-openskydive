@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 
-export const executable = fileURLToPath(new URL('../bin/OpenSkydive.app/Contents/MacOS/OpenSkydive', import.meta.url))
+export const executable = fileURLToPath(new URL(import.meta.url.endsWith('/Contents/Resources/src/bridge.mjs') ? '../../MacOS/OpenSkydive' : '../bin/OpenSkydive.app/Contents/MacOS/OpenSkydive', import.meta.url))
 
 export async function doctor(signal) {
   const { stdout } = await promisify(execFile)(executable, ['--doctor'], { signal, timeout: 8000 })
@@ -12,7 +12,7 @@ export async function doctor(signal) {
 
 // A single outstanding request keeps the native process and the model in lockstep.
 export class Bridge {
-  constructor(command = executable, args = []) {
+  constructor(command = executable, args = command === executable ? ['--service'] : []) {
     const child = this.child = spawn(command, args, { stdio: ['pipe', 'pipe', 'ignore'] })
     this.closed = new Promise(resolve => child.once('close', () => {
       this.ended = true

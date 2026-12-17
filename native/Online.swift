@@ -26,7 +26,7 @@ struct OnlineReference: Decodable, Equatable {
     var fields: JSON { ["provider":provider.rawValue,"model":model,"fingerprint":fingerprint,"images":images] }
 }
 
-private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+final class NoRedirects: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session:URLSession, task:URLSessionTask, willPerformHTTPRedirection response:HTTPURLResponse,
                     newRequest request:URLRequest, completionHandler:@escaping (URLRequest?) -> Void) {
         completionHandler(nil)
@@ -64,7 +64,7 @@ struct OnlineProfile: Codable {
 
     private static func query(_ provider:Provider) -> JSON {
         [kSecClass as String:kSecClassGenericPassword,
-         kSecAttrService as String:"io.github.aninstein.openskydive.online",
+         kSecAttrService as String:(Bundle.main.bundleIdentifier ?? "io.github.aninstein.openskydive") + ".online",
          kSecAttrAccount as String:provider.rawValue]
     }
     static func read(_ provider: Provider) throws -> OnlineProfile? {

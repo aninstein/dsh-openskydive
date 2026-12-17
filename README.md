@@ -1,8 +1,10 @@
-# DSH OpenSkydive
+# OpenSkydive
 
 **ChatGPT Skydive 的开源平替 · 面向 macOS 的 Realtime 实时代码与桌面自动化平台**
 
-用一句话改变正在运行的代码。OpenSkydive 把 DeepSeek Harness、本机视觉模型和桌面小助手连在一起。你可以看着图形随代码变化，随时暂停、改口，或接手操作。
+**[Mac 个人助理](docs/personal.md)** 可以独立运行。用文字或普通话提问，保存偏好，读屏或执行桌面任务。默认使用 macOS 本机听写和朗读，可单独配置豆包语音。Apple Silicon Mac 在源码目录运行 **npm run build:personal**，再打开 **bin/Personal/OpenSkydive.app**。
+
+**DSH 插件** 可选安装。想让当前 DeepSeek Harness 会话继续写代码、调用已有插件、分析收集的结果时，用 DSH 协同模式。下面的演示展示如何用一句话改变正在运行的代码。
 
 [观看 22 秒本机实录](https://github.com/aninstein/dsh-openskydive/raw/refs/heads/main/docs/media/openskydive.mp4)　·　[快速开始](#快速开始)　·　[任务管理](#任务管理)　·　[技术对比](docs/comparison.md)　·　[English](docs/README.en.md)
 
@@ -50,7 +52,7 @@ npm run build
 npm run assistant
 ```
 
-上面的命令启动独立版，用于离开 DSH 时使用。第一次使用可在左下角选本机模型并点 **下载模型**，或选 **配置在线 API**。本机默认 4B，含运行程序首次约 3.5 GB。
+上面的命令启动原有的桌面任务面板。需要带对话、记忆和语音设置的应用，请看[个人助理安装说明](docs/personal.md)。第一次使用可在左下角选本机模型并点 **下载模型**，或选 **配置在线 API**。本机默认 4B，含运行程序首次约 3.5 GB。
 
 | 想先试什么 | 怎么做 |
 | --- | --- |

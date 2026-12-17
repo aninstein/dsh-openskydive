@@ -44,12 +44,15 @@ export async function runDesktop(job, signal, progress, blocked = () => false, s
 }
 
 // The panel initiates queue operations. DSH receives no task history or screenshots.
-export function launchAssistant({ blocked = () => false, binary = executable, demo } = {}) {
-  const ui = spawn(binary, ['--assistant', ...(demo ? [demo.recording] : [])], { stdio:['pipe','pipe','inherit'] })
+export function launchAssistant({ blocked = () => false, binary = executable, demo, transport, Personal } = {}) {
+  const ui = transport ?? spawn(binary, ['--assistant', ...(demo ? [demo.recording] : [])], { stdio:['pipe','pipe','inherit'] })
   const lifetime = new AbortController()
+  const dir = join(homedir(),'Library/Application Support',Personal?'OpenSkydive':'dsh-openskydive')
+  const settings = join(dir,'model.json')
+  let personal
   let queue
   let preparing = false
-  let model = demo ? defaultModel : selectedModel()
+  let model = demo ? defaultModel : selectedModel(settings)
   const write = message => {
     if (!lifetime.signal.aborted && ui.stdin.writable) ui.stdin.write(JSON.stringify(message) + '\n')
   }
@@ -57,6 +60,7 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
   const refresh = error => update({ jobs: queue.jobs, held: queue.held }, error)
   const closed = new Promise(resolve => ui.once('close', async () => {
     lifetime.abort()
+    personal?.close()
     queue?.stop()
     await queue?.idle
     resolve()
@@ -72,13 +76,17 @@ export function launchAssistant({ blocked = () => false, binary = executable, de
       if (command.op === 'existing') return started.resolve('focused')
       if (command.op === 'ready' && !queue) {
         queue = new TaskQueue({
-          file:demo ? null : join(homedir(),'Library/Application Support/dsh-openskydive/tasks.json'),
-          run: demo?.run ?? ((...args) => runDesktop(...args, blocked)), update
+          file:demo ? null : join(dir,'tasks.json'),
+          run: demo?.run ?? ((job,signal,progress) => runDesktop(job,signal,progress,blocked,!!Personal,
+            Personal ? answer=>{job.answer=answer} : undefined)), update
         })
+        if(Personal)personal=new Personal(dir,write,()=>queue.jobs)
         started.resolve('opened')
         if (demo) await demo.start(queue, write)
+      } else if(personal && ['ask','clearChat','remember','forget','stopChat'].includes(command.op)) {
+        await personal.handle({...command,model})
       } else if (command.op === 'select' && !preparing && !demo) {
-        model = selectModel(command.id)
+        model = selectModel(command.id,settings)
         refresh()
       } else if (command.op === 'prepare' && !preparing && !ready(model) && !demo) {
         preparing = true

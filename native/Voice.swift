@@ -41,12 +41,51 @@ final class VoiceInput {
     private var silence: Task<Void, Never>?
     private var timeout: Task<Void, Never>?
 
+    private var recorder: AVAudioRecorder?
+    private var upload: Task<Void,Never>?
+    var recordingCloud: Bool { recorder != nil }
     func toggle() {
+        if let recorder,let token {
+            recorder.stop()
+            self.recorder = nil
+            let wave = try? Data(contentsOf:recorder.url)
+            recorder.deleteRecording()
+            timeout?.cancel()
+            guard let wave, wave.count > 44 else { cancel("录音为空。"); return }
+            changed("正在识别…","")
+            upload = Task {
+                do {
+                    let text = try await Doubao.recognize(wave)
+                    guard self.token == token else { return }
+                    cancel()
+                    submit(VoiceIntent(text))
+                } catch { if self.token == token { cancel(error.localizedDescription) } }
+            }
+            return
+        }
         if token != nil { cancel(); return }
         let id = UUID()
         token = id
         changed("等待授权…", "")
         Task {
+            if isPersonalApp && UserDefaults.standard.bool(forKey:"cloudASR") {
+                let granted = await AVCaptureDevice.requestAccess(for:.audio)
+                guard token == id else { return }
+                guard granted else { cancel("请在系统设置 → 隐私与安全性中允许麦克风。"); return }
+                do {
+                    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".wav")
+                    let settings:JSON = [AVFormatIDKey:kAudioFormatLinearPCM,AVSampleRateKey:16000,
+                                         AVNumberOfChannelsKey:1,AVLinearPCMBitDepthKey:16]
+                    recorder = try AVAudioRecorder(url:url,settings:settings)
+                    guard recorder?.record(forDuration:30) == true else { cancel("录音失败。"); return }
+                    changed("豆包录音 · 点停止上传，限 30 秒","")
+                    timeout = Task {
+                        try? await Task.sleep(for:.seconds(30))
+                        if !Task.isCancelled && token == id { cancel("已取消超时录音，未上传。") }
+                    }
+                } catch { cancel("无法录音，请检查麦克风。") }
+                return
+            }
             guard speech.supportsOnDevice(locale) else {
                 cancel("请在系统设置的键盘听写中启用普通话并下载本机语音。")
                 return
@@ -103,6 +142,11 @@ final class VoiceInput {
 
     func cancel(_ message: String = "") {
         token = nil
+        upload?.cancel()
+        upload = nil
+        recorder?.stop()
+        recorder?.deleteRecording()
+        recorder = nil
         silence?.cancel()
         timeout?.cancel()
         engine?.stop()

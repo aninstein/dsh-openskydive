@@ -4,6 +4,11 @@ import AppKit
 @MainActor func selfTest() throws {
     _ = NSApplication.shared
     try testOnlineAndVoice()
+    let audio = Data("{\"code\":0,\"data\":\"YQ==\"}\n{\"code\":0,\"data\":\"Yg==\"}\n".utf8)
+    let end = Data("{\"code\":20000000}\n".utf8)
+    guard try Doubao.decodeAudio(audio + end) == Data("ab".utf8),
+          (try? Doubao.decodeAudio(audio)) == nil,
+          (try? Doubao.decodeAudio(end)) == nil else { throw Failure("voice chunks") }
     guard ChatAccess(rawValue:"send")==nil,ChatAccess.validDraft("天气不错"),
           !ChatAccess.validDraft("a\rb"),!ChatAccess.validDraft("a\nb"),
           !ChatAccess.validDraft("a\u{2028}b"),!ChatAccess.validDraft("  ")
