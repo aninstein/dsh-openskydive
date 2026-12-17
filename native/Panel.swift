@@ -8,6 +8,11 @@ final class FloatingPanel: NSPanel {
 final class Controls: NSObject {
     let panel = FloatingPanel(contentRect: .zero, styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView],
                               backing: .buffered, defer: false)
+    let headline = NSTextField(labelWithString: "")
+    let phase = NSTextField(labelWithString: "")
+    let meter = NSProgressIndicator()
+    let details = NSButton()
+    var extras: NSStackView?
     let status = NSTextField(labelWithString: "")
     let primary = NSButton()
     let speed = NSSegmentedControl(labels: ["慢", "常速", "快"], trackingMode: .selectOne, target: nil, action: nil)
@@ -44,7 +49,30 @@ final class Controls: NSObject {
         speed.selectedSegment = 1
         review.state = .on
         review.isHidden = !control
-        let row = NSStackView(views: [title, NSView(), primary, stop])
+        headline.font = .systemFont(ofSize:14,weight:.semibold)
+        headline.maximumNumberOfLines = 2
+        headline.preferredMaxLayoutWidth = 360
+        headline.lineBreakMode = .byWordWrapping
+        headline.stringValue = goal
+        headline.toolTip = goal
+        headline.isHidden = !submitted
+        phase.stringValue = shortcut != nil ? "快捷工具" : (control ? "视觉规划" : "仅指引")
+        phase.font = .monospacedDigitSystemFont(ofSize:11,weight:.medium)
+        phase.textColor = .secondaryLabelColor
+        phase.setContentCompressionResistancePriority(.defaultLow, for:.horizontal)
+        phase.lineBreakMode = .byTruncatingTail
+        meter.isIndeterminate = false
+        meter.controlSize = .small
+        meter.style = .bar
+        meter.isHidden = !submitted || shortcut != nil
+        details.image = NSImage(systemSymbolName:"slider.horizontal.3",accessibilityDescription:"执行设置")
+        details.target = self
+        details.action = #selector(expand)
+        details.isBordered = false
+        details.isHidden = !submitted || shortcut != nil
+        let logo = NSImageView(image:NSImage(systemSymbolName:"paperplane.fill",accessibilityDescription:"OpenSkydive")!)
+        logo.contentTintColor = .systemBlue
+        let row = NSStackView(views: [logo, submitted ? phase : title, NSView(), details, primary, stop])
         let options = NSStackView(views: [speed, review, NSView(), NSTextField(labelWithString: "双按 Esc 停止")])
         status.maximumNumberOfLines = 0
         status.lineBreakMode = .byWordWrapping
@@ -77,14 +105,19 @@ final class Controls: NSObject {
             primary.title = "暂停"
             status.stringValue = shortcut ?? "请切换到目标窗口，3 秒后自动开始。"
         }
-        let stack = NSStackView(views: [row, task, status, options, edit])
+        if submitted {options.isHidden = true}
+        extras = options
+        primary.isHidden = submitted && shortcut != nil
+        let stack = NSStackView(views: [row, headline, task, status, meter, options, edit])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10
         stack.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16)
-        for view in [row, task, status, options, edit] as [NSView] {
+        for view in [row, headline, task, status, meter, options, edit] as [NSView] {
             view.widthAnchor.constraint(equalToConstant: 360).isActive = true
         }
+        panel.title = "OpenSkydive"
+        panel.isReleasedWhenClosed = false
         panel.contentView = stack
         panel.setContentSize(stack.fittingSize)
         let area = screen.visibleFrame
@@ -98,6 +131,26 @@ final class Controls: NSObject {
                 if let self, ProcessInfo.processInfo.systemUptime - self.lastActivity > 180 { self.stopNow() }
             }
         }
+    }
+
+    @objc func expand() {
+        guard let extras else {return}
+        extras.isHidden.toggle()
+        show(status.stringValue)
+    }
+
+    func progress(_ completed: Int, _ limit: Int, _ engine: String, _ message: String) {
+        meter.maxValue = Double(max(1, limit))
+        meter.doubleValue = Double(completed)
+        phase.stringValue = "\(engine)  ·  \(completed) / \(limit) 步"
+        show(message)
+    }
+
+    func moveAside(_ point: CGPoint) {
+        guard covers(point),let area=NSScreen.screens.first?.visibleFrame else{return}
+        let left = panel.frame.midX > area.midX
+        let x = left ? area.minX + 16 : area.maxX - panel.frame.width - 16
+        panel.setFrameTopLeftPoint(NSPoint(x:x,y:panel.frame.maxY))
     }
 
     private func escape(_ event: NSEvent) {
@@ -120,6 +173,9 @@ final class Controls: NSObject {
                 return
             }
             if !task.isHidden && newGoal != originalGoal { feedback = String(newGoal.prefix(1500)) }
+            headline.stringValue = newGoal
+            headline.toolTip = newGoal
+            headline.isHidden = false
             task.isHidden = true
             panel.resignKey()
             approved = true
@@ -142,6 +198,10 @@ final class Controls: NSObject {
     @objc func submit() {
         guard paused else { return }
         feedback = String(edit.stringValue.prefix(500))
+        if let feedback,!feedback.isEmpty {
+            headline.stringValue = feedback
+            headline.toolTip = feedback
+        }
         edit.stringValue = ""
         edit.isHidden = true
         panel.resignKey()

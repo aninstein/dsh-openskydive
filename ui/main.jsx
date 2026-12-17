@@ -1,7 +1,8 @@
 import React,{useState,useEffect,useRef} from 'react'
 import {PetStateMachine} from '../src/pet/PetStateMachine'
+import {verbs} from '../src/vision.mjs'
 import {version as clientVersion} from '../package.json'
-import {direct,intent,outcomes} from '../src/intent.mjs'
+import {direct,intent,outcomes,shortcuts} from '../src/intent.mjs'
 import {request} from './api'
 import {Icon} from './icons'
 import {Settings} from './Settings'
@@ -21,7 +22,7 @@ function remember(draft){
 }
 const controls={hold:'暂停队列',cancel:'停止当前任务'}
 const empty={jobs:[],models:[],held:false}
-const examples=['标出保存按钮','打开飞书创建一个空白文档','查看今天的创业板指']
+const examples=['打开计算器并计算 25 × 16','找到当前窗口的搜索框']
 
 function Receipt({job}){
   const q=job.quote
@@ -84,7 +85,7 @@ function Jobs({data,run,busy}) {
       {!jobs.length && <div className="os-empty"><Icon name="list" size={25}/>{data.jobs.length?'没有匹配的任务':'还没有任务，试试上面的语音指令或示例。'}</div>}
       {jobs.map(j=><div className="os-job" key={j.id}>
         <Icon name={j.kind==='short'?'bolt':'list'}/>
-        <div><strong>{j.goal}</strong><small>{j.kind==='short'?'短任务':'长任务'} · {j.mode==='guide'?'仅指引':'允许操作'} · {j.routine?'本机快捷操作':j.remote?.model || data.models.find(m=>m.id===j.model)?.name} · {j.completed}/{j.limit} 步{j.result?.startsWith('API ') && ' · '+j.result}</small><Receipt job={j}/></div>
+        <div><strong>{j.goal}</strong><small>{j.kind==='short'?'短任务':'长任务'} · {j.mode==='guide'?'仅指引':'允许操作'} · {j.routine?'本机快捷操作':j.remote?.model || data.models.find(m=>m.id===j.model)?.name} · {j.completed}/{j.limit} 步{j.result?.startsWith('API ') && ' · '+j.result}</small>{j.actions?.length>0&&<small>已执行 · {j.actions.map(a=>verbs[a]).join(' → ')}</small>}<Receipt job={j}/></div>
         <span data-state={j.state}>{names[j.state]}</span>
         {active(j)?<button disabled={busy} onClick={()=>run('cancel',{id:j.id})}>取消</button>:
           <><button disabled={busy} aria-label="重试" title="按原配置重试" onClick={()=>run('retry',{id:j.id})}><Icon name="retry"/></button>
@@ -101,7 +102,8 @@ function Launcher({sessionId,navigate}) {
   const os=accessInfo.status
   const [data,refresh]=useState(empty)
   const [goal,setGoal]=useState(''), [until,receipt]=useState('')
-  const [kind,length]=useState('short'), [mode,access]=useState('guide')
+  const [kind,length]=useState('long'), [mode,access]=useState('control')
+  const [shortcut,choose]=useState()
   const [remote,online]=useState(null), [settings,configure]=useState(false)
   const [busy,wait]=useState(false), [error,warn]=useState('')
   const [listening,record]=useState(false)
@@ -109,19 +111,18 @@ function Launcher({sessionId,navigate}) {
   const model=data.models.find(m=>m.id===data.model)
   const suggestion=intent(goal)
   const manual=['draft','manual'].includes(suggestion?.routine)
-  const switchMode=suggestion&&!manual&&mode==='guide'
-  const plan=switchMode?suggestion:direct({goal,mode,until})
+  const plan=direct({goal,mode,until,shortcut})
   const mismatched=data.model && data.version!==clientVersion
   const ready=!!(remote||model?.ready||plan)
   const pet=useCompanion(data)
-  const blocked=data.blocked && (mode==='control'||switchMode)
-  const needsAccess=!plan && !switchMode && os && os.accessibility!=='allowed' && (mode==='control'||os.screen!=='allowed')
+  const blocked=data.blocked && mode==='control'
+  const needsAccess=!plan && os && os.accessibility!=='allowed' && (mode==='control'||os.screen!=='allowed')
   const detail=settings||permissions
   const working=data.jobs.some(active)
   function open(){
     if(returning && returning.sessionId===sessionId){
       setGoal(returning.goal);receipt(returning.until);access(returning.mode)
-      length(returning.kind);online(returning.remote)
+      length(returning.kind);online(returning.remote);choose(returning.shortcut)
       remember()
     }
     show(true);warn('')
@@ -140,7 +141,7 @@ function Launcher({sessionId,navigate}) {
     configure(false);inspect(false);voiceWarn('')
   }
   function openDSH(){
-    remember({sessionId,goal,until,mode,kind,remote})
+    remember({sessionId,goal,until,mode,kind,remote,shortcut})
     try { if(navigate()){close();return} } catch {}
     remember()
     inspect(true)
@@ -196,10 +197,9 @@ function Launcher({sessionId,navigate}) {
     }catch(e){warn(e.message);return false}finally{wait(false)}
   }
   async function add(text=goal,type=kind){
-    const taskMode=switchMode?'control':mode
-    if(!text.trim()||blocked||manual||mismatched||(!ready&&!direct({goal:text,mode:taskMode,until})))return
-    if(await run('add',{goal:text,kind:type,mode:taskMode,until:mode==='control'?until:'',model:data.model,remote})){
-      setGoal('');receipt('')
+    if(!text.trim()||blocked||manual||mismatched||!ready)return
+    if(await run('add',{goal:text,kind:type,mode,shortcut,until:mode==='control'?until:'',model:data.model,remote})){
+      setGoal('');receipt('');choose(undefined)
       if(!data.held&&!working)close()
     }
   }
@@ -223,9 +223,10 @@ function Launcher({sessionId,navigate}) {
       }
       if(heard.action==='add'){
         if(heard.kind)length(heard.kind)
+        choose(undefined)
         setGoal([goal,heard.goal].filter(Boolean).join(' '))
         const spoken=intent(heard.goal)
-        if(!goal&&!until&&!blocked&&((!spoken&&ready)||(mode==='control'&&spoken&&!['draft','manual','document','wechat'].includes(spoken.routine)))){
+        if(!goal&&!until&&!blocked&&!spoken&&ready){
           await add(heard.goal,heard.kind||kind)
         }
       }
@@ -251,20 +252,20 @@ function Launcher({sessionId,navigate}) {
           {mismatched&&<p role="alert">界面和运行中的插件版本不一致，请完全退出并重启 DSH。</p>}
           <section className="os-compose">
             <textarea ref={editor} maxLength={1500} value={listening?data.partial||'请说话，停顿后提交…':goal} readOnly={listening||busy}
-              aria-label="任务目标" placeholder="输入任务，或点语音说「短任务，标出保存按钮」" onChange={e=>setGoal(e.target.value)}/>
-            {mode==='control'&&<input className="os-until" aria-label="预期回执" placeholder="可选回执 · 完成后才会出现的文字" maxLength={160} value={until} onChange={e=>receipt(e.target.value)}/>}
+              aria-label="任务目标" placeholder="输入任务，或点语音说出你想完成的事" onChange={e=>{choose(undefined);setGoal(e.target.value)}}/>
+            {!shortcut&&mode==='control'&&<input className="os-until" aria-label="预期回执" placeholder="可选回执 · 完成后才会出现的文字" maxLength={160} value={until} onChange={e=>receipt(e.target.value)}/>}
             <footer>
               <select aria-label="任务长度" disabled={listening} value={kind} onChange={e=>length(e.target.value)}>
                 <option value="short">短任务 · 4 步</option><option value="long">长任务 · 24 步</option>
               </select>
-              <select aria-label="操作权限" disabled={listening} value={mode} onChange={e=>access(e.target.value)}>
+              <select aria-label="操作权限" disabled={listening||!!shortcut} value={mode} onChange={e=>access(e.target.value)}>
                 <option value="guide">仅指引</option><option value="control">允许操作</option>
               </select>
               <span style={{flex:1}}/>
-              <button disabled={busy} className={listening?'os-danger':''} onClick={listen} title="本机普通话识别，停顿约 1.6 秒后提交"><Icon name="wave"/>{listening?'取消收音':'语音'}</button>
+              <button disabled={busy||!!shortcut} className={listening?'os-danger':''} onClick={listen} title="本机普通话识别，停顿约 1.6 秒后提交"><Icon name="wave"/>{listening?'取消收音':'语音'}</button>
               {manual?null:!ready&&model?<button className="os-primary" disabled={!!data.preparing||busy||listening} onClick={()=>run('prepare',{id:model.id})}>{data.preparing||'下载 '+model.size}</button>:
                 <button className="os-primary" disabled={!goal.trim()||busy||!ready||blocked||listening||!!mismatched} onClick={()=>add()}>
-                  <Icon name={data.held||working?'plus':'play'}/>{data.held||working?(switchMode?'允许并排队':'加入队列'):switchMode?'允许并执行':'直接执行'}</button>}
+                  <Icon name={data.held||working?'plus':'play'}/>{data.held||working?'加入队列':'直接执行'}</button>}
             </footer>
           </section>
           <div className="os-model">
@@ -276,7 +277,7 @@ function Launcher({sessionId,navigate}) {
             <button disabled={busy||listening} onClick={()=>configure(true)}><Icon name="gear"/>配置在线 API</button>
           </div>
           {manual&&<Draft key={goal} plan={suggestion}/>}
-          {plan&&!manual&&<p>本机快捷操作 · {plan.routine==='document'?'使用飞书 CLI 当前账号新建一份空白文档':plan.routine==='chinext'?'打开东方财富并查询腾讯行情':plan.routine==='wechat'?'仅启动微信，不读取聊天或模拟输入':'通过 macOS 打开应用'}。{switchMode?'仅本次授权，保留「仅指引」默认设置。':'无需在小窗口确认。'}</p>}
+          {shortcut&&<p>快捷工具 · {shortcut==='document'?'使用飞书 CLI 当前账号创建空白文档':'打开东方财富并查询腾讯行情'}。不会调用模型。<button onClick={()=>{choose(undefined);setGoal('')}}>返回视觉规划</button></p>}
           {!manual&&(blocked||needsAccess)&&<div className="os-callout os-access-line" role="status">
             <div>{blocked?'DSH 尚未允许请求键鼠控制':mode==='control'?'点击和输入需要 Mac 辅助功能权限':'请允许屏幕录制或辅助功能，才能定位控件'}
               {blocked&&<small>请在「自动电脑操作」的偏好设置中开启键鼠请求。</small>}</div>
@@ -287,7 +288,10 @@ function Launcher({sessionId,navigate}) {
           {(error||data.problem)&&<p role="alert">{error||data.problem}</p>}
           {!goal && !listening && <div className="os-examples">{examples.map(text=><button key={text} onClick={()=>{setGoal(text);editor.current.focus()}}>{text}</button>)}</div>}
           <Jobs data={data} run={run} busy={busy}/>
-          {!plan&&!switchMode&&<p className="os-note">{remote?'在线发送任务和屏幕文字'+(remote.images?'及整屏截图':''):'屏幕内容留在本机'} · 开始前有 3 秒切到目标窗口。双按 Esc 停止。</p>}
+          {!goal&&!listening&&<details className="os-tools"><summary>快捷工具 · 不使用模型</summary>
+            {Object.entries(shortcuts).map(([key,title])=><button key={key} onClick={()=>{choose(key);setGoal(title);receipt('');access('control')}}>{title}</button>)}
+          </details>}
+          {!plan&&<p className="os-note">视觉规划 · {remote?'在线发送任务和屏幕文字'+(remote.images?'及整屏截图':''):'屏幕内容留在本机'} · 开始前有 3 秒切到目标窗口。双按 Esc 停止。</p>}
         </>}
       </div>}
     </dialog>

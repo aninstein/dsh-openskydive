@@ -111,7 +111,16 @@ func perform(_ action: Action, _ display: Display, _ bar: Controls, verify: () t
         else { throw Failure("找不到指定应用") }
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
-        _ = try await NSWorkspace.shared.openApplication(at: url, configuration: config)
+        let app = try await NSWorkspace.shared.openApplication(at:url, configuration:config)
+        if !app.isActive {_ = app.activate(options:[.activateAllWindows])}
+        for _ in 0..<40 {
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier {break}
+            try await Task.sleep(for:.milliseconds(100))
+        }
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else {
+            throw Failure("目标应用没有到达前台")
+        }
+        try await Task.sleep(for:.milliseconds(360))
     case "wait": try await Task.sleep(for: .milliseconds(action.ms!))
     case "key":
         var flags = CGEventFlags()
@@ -144,6 +153,7 @@ func perform(_ action: Action, _ display: Display, _ bar: Controls, verify: () t
             bar.mark(p, label: String((action.text ?? "").prefix(30)), seconds: 4)
             return
         }
+        bar.moveAside(p)
         guard !bar.covers(p) else { throw Failure("目标被控制条遮挡，请拖开控制条后重新观察") }
         let start = CGEvent(source: nil)?.location ?? p
         let steps = max(1, Int(delay / 14))

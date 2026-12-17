@@ -1,6 +1,6 @@
 {
   "name": "dsh-openskydive",
-  "version": "0.3.4",
+  "version": "0.4.0",
   "description": "OpenSkydive · Realtime desktop automation for DeepSeek Harness on macOS, with local vision and live coding examples.",
   "type": "module",
   "license": "GPL-3.0-only",
@@ -22,6 +22,7 @@
     "docs/Spacedive-LICENSE",
     "docs/guide.md",
     "docs/media/permissions.gif",
+    "docs/media/running-task.png",
     "NOTICE.md",
     "ui",
     "dist/client.js"
@@ -50,6 +51,7 @@
     "test": "node --test tests/*.test.mjs",
     "doctor": "node scripts/doctor.mjs",
     "setup:local": "node scripts/setup-local.mjs",
+    "test:vision": "node scripts/test-vision.mjs",
     "test:model": "node scripts/test-model.mjs",
     "local": "node scripts/local.mjs",
     "assistant": "node scripts/assistant.mjs",

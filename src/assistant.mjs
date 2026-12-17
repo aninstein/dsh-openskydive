@@ -1,5 +1,6 @@
+import { setTimeout as sleep } from 'node:timers/promises'
+import { direct, outcomes } from './intent.mjs'
 import { runRoutine } from './routines.mjs'
-import { direct } from './intent.mjs'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { homedir } from 'node:os'
@@ -24,9 +25,21 @@ export async function runDesktop(job, signal, progress, blocked = () => false, s
     return bridge.send(start && submitted ? {...request, submitted:true} : request, combined)
   }
   try {
-    if (plan) return await runRoutine(plan,send,combined)
-    if (job.remote) return await runLocal(null, send, { ...job, rounds: job.limit }, combined, progress)
-    return await withModel(combined, api => runLocal(api, send, { ...job, rounds: job.limit }, combined, progress))
+    let answer
+    const activity=async fields=>{
+      if(fields.note.startsWith('模型反馈'))answer=fields.note
+      await send({op:'activity',...fields})
+    }
+    const run=api=>runLocal(api,send,{...job,rounds:job.limit,activity},combined,progress)
+    const result=plan?await runRoutine(plan,send,combined):job.remote?await run(null):await withModel(combined,run)
+    const note=answer||outcomes[result.status]||'任务已结束'
+    if(!combined.aborted){
+      try {
+        await activity({step:result.completed,limit:job.limit,engine:plan?'快捷工具':job.remote?.model??catalog.find(m=>m.id===job.model)?.name??job.model,note})
+        await sleep(answer?3600:1000,undefined,{signal:combined})
+      }catch{} // A finished or denied helper has no panel to update.
+    }
+    return result
   } finally { await bridge.stop() }
 }
 

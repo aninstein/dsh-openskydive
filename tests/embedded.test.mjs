@@ -109,10 +109,10 @@ test('the embedded task manager submits a direct execution and reports the loade
     calls.push([job.routine,submitted,blocked()])
     return {status:'opened',completed:1}
   }})
-  const state=await board.handle({op:'add',client,goal:'查看今天的创业板指',mode:'control'})
+  const state=await board.handle({op:'add',client,goal:'查看今天的创业板指',remote,mode:'control'})
   assert.match(state.version,/^\d+\.\d+\.\d+/)
   await board.queue.idle
-  assert.deepEqual(calls,[['chinext',true,false]])
+  assert.deepEqual(calls,[[undefined,true,false]])
   assert.equal(board.queue.held,false)
   await board.close()
 })

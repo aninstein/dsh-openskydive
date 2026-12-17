@@ -20,7 +20,10 @@ await withModel(signal, async api => {
   assert.equal(result.status,'marked')
   assert.equal(sent[1].actions[0].x,280)
   assert.equal(sent[1].actions[0].y,240)
-  const step = await predict(api, '打开计算器应用', {...state,mode:'control'}, [])
+  const {applications}=fixture
+  delete fixture.applications
+  assert.equal(applications['计算器'],'com.apple.calculator')
+  const step = await predict(api, '打开计算器应用', {...state,applications,mode:'control'}, [])
   console.log('启动应用计划',step)
   assert.equal(step.kind,'open')
   assert.equal(step.text,'com.apple.calculator')

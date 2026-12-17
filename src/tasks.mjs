@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 
+import { verbs } from './vision.mjs'
 import { direct } from './intent.mjs'
 import { checkModel, defaultModel } from './models.mjs'
 
@@ -39,7 +40,7 @@ export class TaskQueue {
     this.update({ jobs: this.jobs, held: this.held })
   }
 
-  add({ goal, kind = 'short', mode = 'guide', remote, model = defaultModel, until = '' }) {
+  add({ goal, shortcut, kind = 'short', mode = 'guide', remote, model = defaultModel, until = '' }) {
     if (typeof goal !== 'string' || !goal.trim() || goal.length > 1500 ||
         !Object.hasOwn(budgets, kind) || !['guide','control'].includes(mode) ||
         typeof until !== 'string' || until.length > 160) throw Error('请核对任务内容、类型和回执')
@@ -47,7 +48,11 @@ export class TaskQueue {
         typeof remote.images !== 'boolean' || !/^[a-f0-9]{64}$/.test(remote.fingerprint))) throw Error('在线配置无效')
     const job = { id:randomUUID(), goal:goal.trim(), model:checkModel(model), kind, mode, until:until.trim(),
       created:Date.now(), state:'queued', completed:0, limit:budgets[kind].steps, result:'' }
-    const plan=direct(job)
+    const plan=direct({...job,shortcut})
+    if(shortcut!==undefined){
+      if(!plan||plan.routine!==shortcut||!['document','chinext'].includes(shortcut))throw Error('请重新选择快捷工具')
+      job.shortcut=shortcut
+    }
     if(plan)job.routine=plan.routine
     if (remote) {
       const {provider, model, images, fingerprint} = remote
@@ -90,8 +95,9 @@ export class TaskQueue {
     this.save()
     const timed = AbortSignal.timeout(budgets[job.kind].minutes * 60000)
     const signal = AbortSignal.any([timed,control.signal])
-    const progress = steps => {
+    const progress = (steps,action) => {
       if (signal.aborted || job.state !== 'running') return
+      if(steps>job.completed && Object.hasOwn(verbs,action))(job.actions??=[]).push(action)
       job.completed = steps
       this.save()
     }
@@ -108,6 +114,7 @@ export class TaskQueue {
       } catch (error) {
         job.state = control.signal.aborted ? 'cancelled' : 'interrupted'
         job.result = timed.aborted ? 'timeout' : control.signal.aborted ? 'cancelled'
+          : error.message?.includes('屏幕已锁定') ? 'locked'
           : error.message?.includes('无法独占桌面') ? 'desktop-busy'
           : error.message?.includes('DSH 已禁止') ? 'input-blocked'
           : error.message?.includes('OpenSkydive 已停止') ? 'user-stopped' : 'interrupted'

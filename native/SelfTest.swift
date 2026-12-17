@@ -30,7 +30,7 @@ import AppKit
     NSGraphicsContext.restoreGraphicsState()
     if CommandLine.arguments.contains("--fixture") {
         let jpeg = bitmap.representation(using: .jpeg, properties: [:])!
-        reply(["jpeg": jpeg.base64EncodedString(), "width": screen.width, "height": screen.height])
+        reply(["applications":requestedApplications("打开计算器应用"),"jpeg": jpeg.base64EncodedString(), "width": screen.width, "height": screen.height])
         return
     }
     let submitted = Controls(goal:"测试",control:true,image:false,local:true,screen:NSScreen.screens.first!,visible:false,submitted:true)

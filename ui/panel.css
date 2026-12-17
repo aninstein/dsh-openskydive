@@ -103,3 +103,4 @@
 .os-job .os-result,.os-job .os-result a{color:var(--blue);user-select:text}
 .os-callout>div{overflow-wrap:anywhere;user-select:text}
 .os-panel .os-version{font-size:12px;letter-spacing:0;color:var(--muted);font-weight:400;vertical-align:middle}
+.os-tools{font-size:12px;margin-top:12px;color:var(--muted)}.os-tools summary{cursor:pointer}.os-tools button{color:var(--blue)}

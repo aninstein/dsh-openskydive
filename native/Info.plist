@@ -6,8 +6,8 @@
     <key>CFBundleExecutable</key><string>OpenSkydive</string>
     <key>CFBundleName</key><string>OpenSkydive</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleVersion</key><string>7</string>
-    <key>CFBundleShortVersionString</key><string>0.3.4</string>
+    <key>CFBundleVersion</key><string>8</string>
+    <key>CFBundleShortVersionString</key><string>0.4.0</string>
     <key>LSUIElement</key><true/>
     <key>NSMicrophoneUsageDescription</key><string>点「语音」后录入一条桌面指令。音频不保存。</string>
     <key>NSSpeechRecognitionUsageDescription</key><string>使用本机语音识别，把你的指令转成桌面任务。</string>

@@ -43,3 +43,51 @@ test('streamed text without a clean finish cannot dispatch a partial line',async
   await assert.rejects(Array.fromAsync(batches([{type:'text-delta',text:'[{"kind":"key","key":"a"}]'}],signal)))
   await assert.rejects(Array.fromAsync(batches([{type:'text-delta',text:'[{"kind":"click","x":10,"y":10}]\n'}],signal)))
 })
+
+test('model plans from changed screens, not the previous target number',async()=>{
+  const events=[],prompts=[]
+  const plans=[{kind:'click',id:1},{kind:'click',id:1}]
+  let frame=0
+  const model=async(path,body)=>{
+    prompts.push(JSON.parse(body.messages.at(-1).content))
+    return api(plans.shift())()
+  }
+  const run=await runLocal(model,async req=>{
+    if(req.op==='act'){
+      assert.equal(req.frame,String(frame))
+      assert.deepEqual(req.actions,[{kind:'click',x:80,y:40}])
+      frame++
+    }
+    return {mode:'control',frame:String(frame),width:300,height:160,completed:1,
+      controls:[{text:['Choose','Apply','Saved'][frame],at:[80,40]}]}
+  },{goal:'Choose and apply',mode:'control',until:'Saved',activity:async e=>events.push(e)},signal)
+  assert.deepEqual(prompts[1].completed[0].outcome.newLabels,['Apply'])
+  assert.equal(run.status,'matched')
+  assert.equal(run.completed,2)
+  assert.ok(events.some(e=>e.step===1&&e.note.includes('规划')))
+})
+
+test('an invalid target triggers a new observation and a corrected plan without replaying input',async()=>{
+  const seen=[]
+  const plans=[{kind:'click',target:'Missing'},{kind:'click',target:'Next'}]
+  const run=await runLocal(async()=>api(plans.shift())(),async req=>{
+    seen.push(req.op)
+    if(req.op==='act')assert.equal(req.frame,'observe')
+    return {mode:'control',frame:req.op,completed:1,controls:[{text:req.op==='act'?'Success':'Next',at:[32,64]}]}
+  },{goal:'Go forward',mode:'control',until:'Success'},signal)
+  assert.equal(run.status,'matched')
+  assert.deepEqual(seen,['start','observe','act'])
+})
+
+test('receipt text that existed at launch does not certify execution',async()=>{
+  const res=await runLocal(api({kind:'done'}),async()=>({...state,mode:'control'}),{mode:'control',until:'private'},signal)
+  assert.equal(res.status,'unverified')
+})
+
+test('a visible sensitive button cannot be clicked by a planner',async()=>{
+  const res=await runLocal(api({kind:'click',id:1}),async req=>{
+    assert.equal(req.op,'start')
+    return {...state,mode:'control',controls:[{text:'发送',at:[50,50]}]}
+  },{mode:'control'},signal)
+  assert.equal(res.status,'handoff')
+})

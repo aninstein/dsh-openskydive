@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { direct, intent } from '../src/intent.mjs'
+import { direct, intent, shortcuts } from '../src/intent.mjs'
 import { runRoutine, documentURL, quote } from '../src/routines.mjs'
 import { runDesktop } from '../src/assistant.mjs'
 import { EmbeddedBoard } from '../src/embedded.mjs'
@@ -12,19 +12,16 @@ const market='帮我打开浏览器看下今天的创业板指数'
 const example='帮我打开微信给文件助手发一句今天天气真好'
 const receipt={ok:true,identity:'user',data:{document:{document_id:'Ab012',url:'https://example.my.larkoffice.com/docx/Ab012'}}}
 
-test('exact intents accept natural variants without widening a guide task into control',()=>{
-  assert.deepEqual(control('帮我打开微信'),{routine:'wechat'})
-  assert.deepEqual(control('打开飞书'),{routine:'lark'})
-  assert.deepEqual(control(doc),{routine:'document'})
-  assert.deepEqual(control('请在飞书里新建一份空白文档。'),{routine:'document'})
-  assert.deepEqual(control(market),{routine:'chinext'})
-  assert.deepEqual(control('查看今天的创业板指'),{routine:'chinext'})
-  for(const goal of ['不要打开飞书','打开飞书并删除文档','打开飞书创建一个空白文档再发给所有人','查看今天的创业板指数并下单']){
+test('typed requests always use vision, only explicit shortcuts bypass planning',()=>{
+  for(const goal of ['打开飞书',doc,market,'查看今天的创业板指','打开计算器',...Object.values(shortcuts)]){
     assert.equal(control(goal),undefined)
+    assert.equal(direct({goal,mode:'guide'}),undefined)
   }
-  assert.equal(direct({mode:'guide',goal:doc}),undefined)
-  assert.equal(direct({mode:'control',goal:market,until:'foo'}),undefined)
+  assert.deepEqual(control('打开微信'),{routine:'manual'})
+  assert.equal(direct({goal:market,shortcut:'document',mode:'control'}),undefined)
+  assert.equal(direct({goal:shortcuts.document,shortcut:'document',mode:'guide'}),undefined)
 })
+const shortcut=key=>direct({goal:shortcuts[key],shortcut:key,mode:'control'})
 test('chat drafts never dispatch an input event, open a helper or invoke a model',async()=>{
   assert.deepEqual(intent(example),{routine:'draft',message:'今天天气真好'})
   const send=()=>assert.fail('unexpected native call')
@@ -35,7 +32,7 @@ test('chat drafts never dispatch an input event, open a helper or invoke a model
 test('document creation requires an approved successful launch and is attempted only once',async()=>{
   let count=0
   const create=async()=>{count++;return {status:'doc-unknown'}}
-  const plan=control(doc)
+  const plan=shortcut('document')
   await runRoutine(plan,async()=>({status:'app-missing'}),signal,{create})
   await assert.rejects(runRoutine(plan,()=>assert.fail(),AbortSignal.abort(),{create}))
   assert.equal(count,0)
@@ -63,14 +60,14 @@ test('quote requires the requested security and current Shanghai day',async()=>{
   for(const bad of [raw.replace('20260502','20260501'),raw.replaceAll('399006','399001'),raw.replace('1234.56','NaN'),'']){
     assert.equal(quote(bad,day),undefined)
   }
-  const result=await runRoutine(control(market),async()=>({status:'opened'}),signal,{read:async()=>undefined})
+  const result=await runRoutine(shortcut('chinext'),async()=>({status:'opened'}),signal,{read:async()=>undefined})
   assert.equal(result.status,'page-opened')
 })
 test('panel to queue returns a document link and respects DSH input policy',async()=>{
   let blocked=true
   const board=new EmbeddedBoard({file:null,blocked:()=>blocked,run:(job,signal)=>runRoutine(direct(job),
     async()=>({status:'opened'}),signal,{create:async()=>({status:'doc-created',url:documentURL(receipt)})})})
-  const task={op:'add',client:'panel',goal:doc,mode:'control'}
+  const task={op:'add',client:'panel',goal:shortcuts.document,shortcut:'document',mode:'control'}
   await assert.rejects(board.handle(task),/DSH/)
   blocked=false
   await board.handle(task)

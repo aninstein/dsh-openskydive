@@ -91,7 +91,7 @@ export class EmbeddedBoard {
     } else if (op === 'add') {
       if (!direct(input) && !input.remote && (model !== input.model || !ready(model))) throw Error('请检查所选模型')
       if (this.blocked() && input.mode === 'control') throw Error('DSH 已禁止系统输入')
-      queue.add({goal:input.goal,kind:input.kind,mode:input.mode,until:input.until,model,remote:input.remote})
+      queue.add({goal:input.goal,shortcut:input.shortcut,kind:input.kind,mode:input.mode,until:input.until,model,remote:input.remote})
     } else if (op === 'hold') {
       if (typeof input.held === 'boolean' && input.held !== queue.held) queue.command({op})
     } else if (['cancel','retry','remove'].includes(op)) {

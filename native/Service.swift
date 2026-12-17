@@ -5,6 +5,8 @@ struct Request: Decodable {
     let permission: String?
     let routine: String?
     let submitted: Bool?
+    let step, limit: Int?
+    let engine, note: String?
     let profile: ProfileInput?
     let remote: OnlineReference?
     let instructions, prompt, jpeg: String?
@@ -27,6 +29,8 @@ final class Service {
     deinit { if lease >= 0 { close(lease) } }
     private var control = false
     private var images = false
+    private var applications = [String:String]()
+    private var planning = false
     private var online: OnlineProfile?
     private var frame: String?
     private var observedPID: pid_t?
@@ -50,7 +54,16 @@ final class Service {
         }
     }
 
+    private func requireDesktop() throws {
+        let session=CGSessionCopyCurrentDictionary() as? [String:Any]
+        if session?["CGSSessionScreenIsLocked"] as? Bool == true ||
+            NSWorkspace.shared.frontmostApplication?.bundleIdentifier=="com.apple.loginwindow" {
+            throw Failure("屏幕已锁定，解锁后请重新提交")
+        }
+    }
+
     private func begin(_ request: Request, shortcut: String? = nil) async throws {
+        try requireDesktop()
         guard bar == nil, let goal = shortcut ?? request.goal, (!goal.isEmpty || request.local == true),
               let screen = NSScreen.screens.first else { throw Failure("无效的会话或没有主屏幕") }
         let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/dsh-openskydive")
@@ -75,7 +88,7 @@ final class Service {
         // and the independent assistant retain their on-device confirmation.
         let submitted = request.submitted == true && (shortcut != nil || request.local == true || online != nil)
         let panel = Controls(goal: request.local == true || online != nil ? goal : String(goal.prefix(90)),
-            control:control, image:images, local:request.local == true, screen:screen, visible:!submitted || shortcut == nil,
+            control:control, image:images, local:request.local == true, screen:screen, visible:true,
             online:destination, shortcut:shortcut, submitted:submitted)
         bar = panel
         while !panel.approved { try await Task.sleep(for: .milliseconds(50)) }
@@ -88,6 +101,9 @@ final class Service {
             }
             while panel.paused {try await Task.sleep(for:.milliseconds(100))}
         }
+        planning = request.local == true || online != nil
+        try requireDesktop()
+        if planning && control { applications = requestedApplications(panel.feedback ?? goal) }
         if control {
             await PrivacyAccess.accessibility.prompt()
             if !AXIsProcessTrusted() { throw Failure("打开纸飞机 → 权限检查，允许辅助功能后重试。") }
@@ -99,6 +115,7 @@ final class Service {
     }
 
     private func verify() throws {
+        try requireDesktop()
         guard display.id == CGMainDisplayID(), display.bounds == CGDisplayBounds(display.id),
               let pid = observedPID, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
               ProcessInfo.processInfo.systemUptime - issued < 90 else { throw Failure("画面已过期或前台应用已变，请重新观察") }
@@ -114,6 +131,7 @@ final class Service {
     private func observe(_ request: Request, _ panel: Controls) async throws -> JSON {
         frame = nil
         while panel.paused { try await Task.sleep(for: .milliseconds(50)) }
+        try requireDesktop()
         guard let app = NSWorkspace.shared.frontmostApplication,
               display.id == CGMainDisplayID(), display.bounds == CGDisplayBounds(display.id)
         else { throw Failure("屏幕已变化，请结束并重新开始") }
@@ -144,16 +162,19 @@ final class Service {
         }
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { throw Failure("正在切换应用，请重新观察") }
         if let note = panel.feedback {
+            if !note.isEmpty && planning && control {applications = requestedApplications(note)}
             result["userCorrection"] = note
             panel.feedback = nil
         }
+        if !applications.isEmpty { result["applications"] = applications }
+        result["bundle"] = app.bundleIdentifier
         let token = UUID().uuidString
         frame = token
         issued = ProcessInfo.processInfo.systemUptime
         observedPID = pid
         observedWindow = win
         result["frame"] = token
-        panel.show("\(app.localizedName ?? "") · 等待下一步")
+        panel.show("\(app.localizedName ?? "") · 正在规划下一步")
         return result
     }
 
@@ -171,6 +192,13 @@ final class Service {
         if request.op == "start" { try await begin(request) }
         guard let panel = bar, panel.approved else { throw Failure("请先开始会话") }
         panel.lastActivity = ProcessInfo.processInfo.systemUptime
+        if request.op == "activity" {
+            guard let step=request.step,let limit=request.limit,(1...24).contains(limit),(0...limit).contains(step),
+                  let note=request.note,let engine=request.engine else {throw Failure("无效的任务进度")}
+            try requireDesktop()
+            panel.progress(step,limit,String(engine.prefix(36)),String(note.prefix(160)))
+            return [:]
+        }
         if request.op == "plan" {
             guard let online, let system = request.instructions, let prompt = request.prompt,
                   frame != nil, !panel.paused else { throw Failure("在线任务未就绪") }
@@ -207,7 +235,7 @@ final class Service {
             result["interrupted"] = interruption
             return result
         } catch {
-            if request.op != "act" { throw error }
+            if request.op != "act" || error.localizedDescription.contains("屏幕已锁定") { throw error }
             return ["completed": completed, "interrupted": interruption ?? error.localizedDescription,
                     "observeError": error.localizedDescription]
         }
