@@ -43,12 +43,8 @@ private struct Snapshot: Decodable {
 
 private struct Logo: View {
     var body: some View {
-        HStack(spacing:-6) {
-            ForEach(0..<3) { n in
-                Image(systemName:"chevron.right").font(.system(size:21,weight:.heavy))
-                    .foregroundStyle(lime.opacity(1-Double(n)*0.25))
-            }
-        }
+        Image(systemName:"airplane").font(.system(size:23, weight:.semibold))
+            .rotationEffect(.degrees(-35)).foregroundStyle(lime)
     }
 }
 
@@ -151,7 +147,7 @@ private struct Mic: View {
     var body: some View {
         let active = model.transcript != nil
         Button { model.voice.toggle() } label: {
-            Image(systemName:active ? "xmark" : "mic.fill")
+            Image(systemName:active ? "xmark" : "waveform")
                 .font(.system(size:16, weight:.semibold)).foregroundStyle(active ? Color.white : page)
                 .frame(width:34,height:34).background(active ? Color.red : lime,in:Circle())
         }.buttonStyle(.plain).help(active ? "取消收音" : "语音下达任务 · 普通话")
@@ -172,7 +168,7 @@ private struct Companion: View {
                     } else if let j = model.running {
                         Text("执行中   \(j.completed) / \(j.limit) 步").foregroundStyle(lime)
                     } else {
-                        Text(model.data.held ? "队列已暂停" : (model.ready ? (model.online?.provider.rawValue ?? "点麦克风说任务") : "准备本机模型")).foregroundStyle(faded)
+                        Text(model.data.held ? "队列已暂停" : (model.ready ? (model.online?.provider.rawValue ?? "点声波说任务") : "准备本机模型")).foregroundStyle(faded)
                     }
                 }.font(.system(size:12)).lineLimit(1).minimumScaleFactor(0.82)
                 Spacer(minLength:0)
@@ -251,7 +247,7 @@ private struct Board: View {
                     Spacer()
                     Text("停顿后提交 · 点 × 取消").foregroundStyle(faded)
                 } else {
-                    TextField("点麦克风说「短任务，标出保存按钮」，或在这里输入…",text:$model.goal,axis:.vertical)
+                    TextField("点声波说「短任务，标出保存按钮」，或在这里输入…",text:$model.goal,axis:.vertical)
                 .focused($composing).onChange(of:model.focusRequested) {
                     if model.focusRequested { composing = true; model.focusRequested = false }
                 }.lineLimit(2...3).textFieldStyle(.plain).font(.system(size:18))
@@ -374,7 +370,7 @@ final class AssistantHost: NSObject, NSWindowDelegate {
     private func addMenu() {
         let status = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
         item = status
-        status.button?.image = NSImage(systemSymbolName:"chevron.forward.2", accessibilityDescription:"OpenSkydive")
+        status.button?.image = NSImage(systemSymbolName:"airplane", accessibilityDescription:"OpenSkydive")
         status.button?.toolTip = "OpenSkydive"
         let menu = NSMenu()
         for (title, action) in [("任务管理",#selector(show)),("显示浮窗",#selector(showMini)),("关闭浮窗",#selector(closeMini)),("退出 OpenSkydive",#selector(quit))] {

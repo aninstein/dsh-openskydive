@@ -2,6 +2,7 @@ import AppKit
 
 struct Request: Decodable {
     let op: String
+    let profile: ProfileInput?
     let remote: OnlineReference?
     let instructions, prompt, jpeg: String?
     let mode, goal, frame: String?
@@ -140,6 +141,8 @@ final class Service {
     }
 
     func handle(_ request: Request) async throws -> JSON {
+        if request.op == "listen" { return await listenOnce() }
+        if let profile = request.profile { return try await profile.handle(request.op) }
         if request.op == "start" { try await begin(request) }
         guard let panel = bar, panel.approved else { throw Failure("请先开始会话") }
         panel.lastActivity = ProcessInfo.processInfo.systemUptime

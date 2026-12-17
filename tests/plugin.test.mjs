@@ -119,16 +119,18 @@ test('native service cannot dispatch input before user consent', {skip:!existsSy
   try { await assert.rejects(bridge.send(act,signal),/先开始/) }
   finally { await bridge.stop() }
 })
-test('voice client loads under OpenSkydive and skips hosts without Web Speech',()=>{
-  const source=readFileSync(new URL('../src/voice/client.js',import.meta.url),'utf8')
+test('DSH client contributes one plane with no dictation duplicates',()=>{
+  const source=readFileSync(new URL('../dist/client.js',import.meta.url),'utf8')
   let loaded
   const window={__ModuleLoader__:{load:value=>{loaded=value}}}
-  vm.runInNewContext(source,{window})
+  vm.runInNewContext(source,{window,crypto,EventTarget})
   assert.equal(loaded.id,'dsh-openskydive')
   const client=loaded.factory(()=>({}))
-  client.apply({})
-  window.SpeechRecognition=class {}
-  let slot
-  client.apply({effect(){},conversation:{blocks:{storeFor(){}}},slots:{inject(_,f){f()},register(s){slot=s}}})
-  assert.equal(slot.name,'conversation.input.right')
+  const slots=[], events=[]
+  client.apply({effect(){},on:event=>events.push(event),slots:{inject(_,f){f()},register(s){slots.push(s)}}})
+  assert.deepEqual(slots.map(s=>s.id),['openskydive-plane'])
+  assert.equal(slots[0].name,'conversation.input.right')
+  assert.equal(slots[0].inject('demo').sessionId,'demo')
+  assert.ok(events.includes('command/executed'))
+  assert.doesNotMatch(source,/SpeechRecognition|spacedive-microphone|openskydive-microphone/)
 })

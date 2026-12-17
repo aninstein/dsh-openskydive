@@ -1,6 +1,6 @@
 {
   "name": "dsh-openskydive",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "OpenSkydive · Realtime desktop automation for DeepSeek Harness on macOS, with local vision and live coding examples.",
   "type": "module",
   "license": "GPL-3.0-only",
@@ -21,12 +21,14 @@
     "native/Freefall",
     "docs/Spacedive-LICENSE",
     "docs/guide.md",
-    "NOTICE.md"
+    "NOTICE.md",
+    "ui",
+    "dist/client.js"
   ],
   "exports": {
     ".": "./src/index.mjs",
     "./package.json": "./package.json",
-    "./client": "./src/voice/client.js"
+    "./client": "./dist/client.js"
   },
   "dsh": {
     "bundle": {
@@ -42,7 +44,7 @@
     }
   },
   "scripts": {
-    "build": "bash scripts/build.sh",
+    "build": "npm run build:client && bash scripts/build.sh",
     "prepack": "npm run build",
     "test": "node --test tests/*.test.mjs",
     "doctor": "node scripts/doctor.mjs",
@@ -51,6 +53,11 @@
     "local": "node scripts/local.mjs",
     "assistant": "node scripts/assistant.mjs",
     "demo": "node examples/OrbitLab/run.mjs",
-    "record": "node examples/OrbitLab/record.mjs"
+    "record": "node examples/OrbitLab/record.mjs",
+    "build:client": "node scripts/client.mjs",
+    "pretest": "npm run build:client"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
   }
 }

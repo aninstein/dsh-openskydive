@@ -26,7 +26,7 @@ enum VoiceIntent: Equatable {
     }
 }
 
-// Capture starts only on a local button click. No raw audio or partial results cross the pipe.
+// Capture starts only on a local button click. No raw audio crosses the pipe.
 @MainActor
 final class VoiceInput {
     var changed: (String?, String) -> Void = { _,_ in }

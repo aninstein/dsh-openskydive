@@ -1,9 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, readFileSync, statSync } from 'node:fs'
+import { mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import vm from 'node:vm'
 import { selectedModel, selectModel, catalog, defaultModel } from '../src/models.mjs'
 import { decodeStep, runLocal } from '../src/local.mjs'
 import { TaskQueue } from '../src/tasks.mjs'
@@ -71,21 +70,12 @@ test('bad remote output or unauthorized edits do not reach act or fall back',asy
   }
 })
 
-test('DSH slash command and button are available without browser dictation',async()=>{
-  let command, slot, called, loaded
+test('slash command acknowledges inline launch without invoking a native assistant',async()=>{
+  let command
   const ctx = {on(){},effect(){},inject(_,f){f(ctx)},tools:{register(){}},skills:{register(){}},
     commands:{register(c){command=c}}}
   apply(ctx)
   assert.equal(command.name,'sky')
   assert.equal((await command.handler({rawInput:'do not upload'})).kind,'error')
-  vm.runInNewContext(readFileSync(new URL('../src/voice/client.js', import.meta.url),'utf8'),
-    {window:{__ModuleLoader__:{load:module=>{loaded=module}}}})
-  const scope = {
-    slots:{inject(_,f){f()},register(s){slot=s}},
-    remote:{commands:{ execute(...args){called=args} }}
-  }
-  loaded.factory(()=>({})).apply({inject(deps,f){assert.ok(deps.includes('remote'));f(scope)}})
-  assert.equal(slot.name,'conversation.input.right')
-  await slot.inject('demo').openBoard()
-  assert.equal(JSON.stringify(called),JSON.stringify(['demo','/sky',[]]))
+  assert.equal((await command.handler({rawInput:''})).kind,'success')
 })

@@ -28,6 +28,7 @@ export class Bridge {
     createInterface({ input: child.stdout }).on('line', line => {
       try {
         const data = JSON.parse(line)
+        if (typeof data.partial === 'string') return this.pending?.partial?.(data.partial)
         if (data.error) this.pending?.reject(new Error(data.error))
         else this.pending?.resolve(data)
       } catch {
@@ -36,7 +37,7 @@ export class Bridge {
     })
   }
 
-  async send(request, signal) {
+  async send(request, signal, partial) {
     signal.throwIfAborted()
     if (this.ended || this.stopping) throw new Error('请先开始 OpenSkydive 会话')
     if (this.pending) throw new Error('上一项操作尚未结束')
@@ -45,7 +46,7 @@ export class Bridge {
     const timer = setTimeout(cancel, 185000)
     try {
       return await new Promise((resolve, reject) => {
-        this.pending = { resolve, reject }
+        this.pending = { resolve, reject, partial }
         this.child.stdin.write(JSON.stringify(request) + '\n')
       })
     } finally {
